@@ -371,7 +371,22 @@ async function scrapePage(url, page) {
     resultArticle = await page.evaluate(readabilityJsStr => {
       /* eslint-disable no-eval, no-undef */
       eval(readabilityJsStr);
-      return new Readability(document).parse();
+      const metaDescription =
+        document.querySelector('meta[property="og:description"]') ||
+        document.querySelector('meta[name="description"]');
+      const description = metaDescription && metaDescription.content.trim();
+
+      const reader = new Readability(document);
+      const article = reader.parse();
+      // Readability records an attempt each time its first pass finds less
+      // than 500 characters of content, then retries with looser filters and
+      // keeps the longest result. On short pages that result is usually a
+      // menu, sidebar or cookie banner (e.g. YouTube's recommended videos),
+      // so prefer the page's own description.
+      if (article && reader._attempts.length > 0 && description) {
+        article.textContent = description;
+      }
+      return article;
       /* eslint-enable no-eval, no-undef */
     }, readabilityJsStr);
   } catch (e) {
