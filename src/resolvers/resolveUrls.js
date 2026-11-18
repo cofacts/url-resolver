@@ -6,6 +6,7 @@ const {
   resolveFacebookUrl,
 } = require('../lib/resolveFacebookUrl');
 const { readFacebookEmbed } = require('../lib/facebookEmbed');
+const { isYouTubeUrl, readYouTubeVideo } = require('../lib/youtubeDataApi');
 const normalize = require('../lib/normalize');
 const fetchAndParseMeta = require('../lib/fetchAndParseMeta');
 const { isThreadsUrl } = require('../lib/threadsMetadata');
@@ -71,7 +72,15 @@ async function resolveTargetUrl(url) {
   return targetUrl;
 }
 
-function resolveUrls(call) {
+/**
+ * @param {object} call gRPC server call
+ * @param {object} [options]
+ * @param {boolean} [options.youtubeDataApi=false] read YouTube videos from the
+ *   Data API. Its policies allow storing that data for at most 30 days, so it
+ *   is off unless the caller does not persist the result; to be exposed as a
+ *   request option with the full-text mode (cofacts/kb#43).
+ */
+function resolveUrls(call, { youtubeDataApi = false } = {}) {
   const { urls } = call.request;
   return Promise.all(
     urls.map(async url => {
@@ -121,6 +130,25 @@ function resolveUrls(call) {
                 fetchResult[field] = embed.post[field];
               }
             });
+          }
+        }
+
+        // YouTube withholds the video title and description from
+        // non-allowlisted clients and its pages break the browser fallback
+        // (Trusted Types), so read them from the Data API. The page
+        // description is YouTube's site blurb even when the rest of the page
+        // metadata looks complete (e.g. Shorts), so every YouTube URL asks the
+        // API. Without a key, or over quota, the browser fallback still runs.
+        const video =
+          youtubeDataApi && isYouTubeUrl(targetUrl)
+            ? await readYouTubeVideo(targetUrl)
+            : null;
+        if (video) {
+          // music.youtube.com serves an "unsupported browser" title instead.
+          fetchResult.title = video.title;
+          fetchResult.summary = video.summary;
+          if (fetchResult.topImageUrl === undefined) {
+            fetchResult.topImageUrl = video.topImageUrl;
           }
         }
 
