@@ -1,5 +1,4 @@
 /* eslint-env browser */
-const path = require('path');
 const fs = require('fs');
 const { TimeoutError } = require('puppeteer');
 const launchOrConnect = require('./launchOrConnect');
@@ -99,8 +98,9 @@ function getBrowser() {
 // session is billed and auto-closes on idle.
 if (!isCloudflare) launchBrowser();
 
+// Evaluated inside the page, so the source is read rather than required.
 const readabilityJsStr = fs.readFileSync(
-  path.join(__dirname, '../vendor/Readability.js'),
+  require.resolve('@mozilla/readability/Readability.js'),
   { encoding: 'utf-8' }
 );
 
