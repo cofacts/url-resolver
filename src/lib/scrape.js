@@ -376,14 +376,32 @@ async function scrapePage(url, page) {
         document.querySelector('meta[name="description"]');
       const description = metaDescription && metaDescription.content.trim();
 
-      const reader = new Readability(document);
-      const article = reader.parse();
       // Readability records an attempt each time its first pass finds less
       // than 500 characters of content, then retries with looser filters and
       // keeps the longest result. On short pages that result is usually a
-      // menu, sidebar or cookie banner (e.g. YouTube's recommended videos),
-      // so prefer the page's own description.
-      if (article && reader._attempts.length > 0 && description) {
+      // menu, sidebar or cookie banner (e.g. YouTube's recommended videos).
+      const parse = doc => {
+        const reader = new Readability(doc);
+        const article = reader.parse();
+        return { article, fellBack: reader._attempts.length > 0 };
+      };
+
+      // When the page marks a single <article>, read only it: around it,
+      // Readability also takes in sibling blocks such as UDN's breaking-news
+      // ticker and related stories. <head> is kept for the metadata.
+      let result;
+      const articles = document.querySelectorAll('article');
+      if (articles.length === 1) {
+        const doc = document.cloneNode(true);
+        doc.body.replaceChildren(doc.querySelector('article'));
+        result = parse(doc);
+      }
+      if (!result || !result.article || result.fellBack) {
+        result = parse(document);
+      }
+
+      const { article, fellBack } = result;
+      if (article && fellBack && description) {
         article.textContent = description;
       }
       return article;
