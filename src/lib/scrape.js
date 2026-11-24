@@ -3,6 +3,7 @@ const fs = require('fs');
 const { TimeoutError } = require('puppeteer');
 const launchOrConnect = require('./launchOrConnect');
 const ResolveError = require('./ResolveError');
+const extractArticle = require('./extractArticle');
 const ScrapeResult = require('./ScrapeResult');
 const rollbar = require('./rollbar');
 
@@ -368,56 +369,16 @@ async function scrapePage(url, page) {
   // https://github.com/mozilla/readability#usage
   let resultArticle;
   try {
-    resultArticle = await page.evaluate(readabilityJsStr => {
-      /* eslint-disable no-eval, no-undef */
-      eval(readabilityJsStr);
-      const metaDescription =
-        document.querySelector('meta[property="og:description"]') ||
-        document.querySelector('meta[name="description"]');
-      const description = metaDescription && metaDescription.content.trim();
-
-      // Article headers can hold widgets whose labels Readability keeps as
-      // text, e.g. CommonHealth's view counter and text-to-speech player
-      // ("瀏覽數 … 調整語速 1x播放語速0.25x…"). Drop form controls and
-      // elements named like such widgets.
-      document
-        .querySelectorAll(
-          'select, button, audio, video, input, textarea, ' +
-            '[class*="view-count"], [class*="tts-"], [class*="audio-player"]'
-        )
-        .forEach(el => el.remove());
-
-      // Readability records an attempt each time its first pass finds less
-      // than 500 characters of content, then retries with looser filters and
-      // keeps the longest result. On short pages that result is usually a
-      // menu, sidebar or cookie banner (e.g. YouTube's recommended videos).
-      const parse = doc => {
-        const reader = new Readability(doc);
-        const article = reader.parse();
-        return { article, fellBack: reader._attempts.length > 0 };
-      };
-
-      // When the page marks a single <article>, read only it: around it,
-      // Readability also takes in sibling blocks such as UDN's breaking-news
-      // ticker and related stories. <head> is kept for the metadata.
-      let result;
-      const articles = document.querySelectorAll('article');
-      if (articles.length === 1) {
-        const doc = document.cloneNode(true);
-        doc.body.replaceChildren(doc.querySelector('article'));
-        result = parse(doc);
-      }
-      if (!result || !result.article || result.fellBack) {
-        result = parse(document);
-      }
-
-      const { article, fellBack } = result;
-      if (article && fellBack && description) {
-        article.textContent = description;
-      }
-      return article;
-      /* eslint-enable no-eval, no-undef */
-    }, readabilityJsStr);
+    resultArticle = await page.evaluate(
+      (readabilityJsStr, extractArticleStr) => {
+        /* eslint-disable no-eval, no-undef */
+        eval(readabilityJsStr);
+        return eval(`(${extractArticleStr})`)(document, Readability);
+        /* eslint-enable no-eval, no-undef */
+      },
+      readabilityJsStr,
+      extractArticle.toString()
+    );
   } catch (e) {
     rollbar.error(e, '[scrape] executor error', { url });
   }
