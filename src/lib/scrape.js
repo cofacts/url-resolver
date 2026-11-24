@@ -376,6 +376,17 @@ async function scrapePage(url, page) {
         document.querySelector('meta[name="description"]');
       const description = metaDescription && metaDescription.content.trim();
 
+      // Article headers can hold widgets whose labels Readability keeps as
+      // text, e.g. CommonHealth's view counter and text-to-speech player
+      // ("瀏覽數 … 調整語速 1x播放語速0.25x…"). Drop form controls and
+      // elements named like such widgets.
+      document
+        .querySelectorAll(
+          'select, button, audio, video, input, textarea, ' +
+            '[class*="view-count"], [class*="tts-"], [class*="audio-player"]'
+        )
+        .forEach(el => el.remove());
+
       // Readability records an attempt each time its first pass finds less
       // than 500 characters of content, then retries with looser filters and
       // keeps the longest result. On short pages that result is usually a
