@@ -5,6 +5,8 @@ const launchOrConnect = require('./launchOrConnect');
 const ResolveError = require('./ResolveError');
 const extractArticle = require('./extractArticle');
 const ScrapeResult = require('./ScrapeResult');
+const { isYouTubeUrl } = require('./youtubeDataApi');
+const { readYouTubeDescription } = require('./youtubeWatchPage');
 const rollbar = require('./rollbar');
 
 // eslint-disable-next-line node/no-unpublished-require
@@ -12,6 +14,7 @@ const { ResolveError: ResolveErrorEnum } = require('./resolve_error_pb');
 
 const FETCHING_TIMEOUT = 5000;
 const PROCESSING_TIMEOUT = 1000;
+const ACCEPT_LANGUAGE = 'zh-TW,zh;q=0.9';
 
 const SCRAPE_BLOCK_RESOURCES = (process.env.SCRAPE_BLOCK_RESOURCES === undefined
   ? 'image,media,font'
@@ -137,6 +140,12 @@ async function scrape(url) {
     // A Trusted Types CSP (e.g. YouTube) rejects the string HTML that
     // setContent() and Readability assign, leaving only the JS-disabled DOM.
     await page.setBypassCSP(true);
+    // Chromium asks for en-US by default, and sites that localize by
+    // Accept-Language then serve English: YouTube translates titles and
+    // descriptions of zh-Hant videos into English. With zh-TW, Taiwanese
+    // content stays as written; YouTube still converts zh-CN videos to
+    // Traditional Chinese.
+    await page.setExtraHTTPHeaders({ 'Accept-Language': ACCEPT_LANGUAGE });
     return await scrapePage(url, page);
   } finally {
     // Cleanup must cover setup failures too, without masking the scrape error
@@ -417,10 +426,19 @@ async function scrapePage(url, page) {
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
   }
 
+  // music.youtube.com pages carry a play queue, not a video description.
+  const youtubeDescription =
+    isYouTubeUrl(url) && new URL(url).hostname !== 'music.youtube.com'
+      ? readYouTubeDescription(html)
+      : null;
+
   return new ScrapeResult({
     canonical,
     title: resultArticle.title,
-    summary: resultArticle.textContent ? resultArticle.textContent.trim() : '',
+    summary:
+      youtubeDescription !== null
+        ? youtubeDescription.trim()
+        : (resultArticle.textContent || '').trim(),
     topImageUrl,
     html,
     status: response ? response.status() : 0, // when timeout, response would be undefined

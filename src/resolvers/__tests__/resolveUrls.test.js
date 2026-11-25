@@ -785,6 +785,31 @@ describe('target resolution through resolveUrls', () => {
       expect(scrape).toHaveBeenCalledWith(video);
     });
 
+    it('scrapes a Short with complete metadata for its description', async () => {
+      const short = 'https://www.youtube.com/shorts/WcKRv6YUHd0';
+      unshorten.mockResolvedValue({ url: short, status: 200 });
+      scrape.mockResolvedValue(
+        new ScrapeResult({ canonical: short, title: 't', summary: '' })
+      );
+      const call = makeCall(short);
+      await resolveUrls(call);
+      expect(scrape).toHaveBeenCalledWith(short);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'title', summary: '' })
+      );
+    });
+
+    it("keeps a Short's metadata when its scrape fails", async () => {
+      const short = 'https://www.youtube.com/shorts/WcKRv6YUHd0';
+      unshorten.mockResolvedValue({ url: short, status: 200 });
+      scrape.mockRejectedValue(new Error('timeout'));
+      const call = makeCall(short);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'title', successfully_resolved: true })
+      );
+    });
+
     it('falls back to the browser when the Data API has no result', async () => {
       readYouTubeVideo.mockResolvedValue(null);
       fetchAndParseMeta.mockResolvedValue(placeholderPage());

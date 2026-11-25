@@ -6,7 +6,11 @@ const {
   resolveFacebookUrl,
 } = require('../lib/resolveFacebookUrl');
 const { readFacebookEmbed } = require('../lib/facebookEmbed');
-const { isYouTubeUrl, readYouTubeVideo } = require('../lib/youtubeDataApi');
+const {
+  isYouTubeUrl,
+  getVideoId,
+  readYouTubeVideo,
+} = require('../lib/youtubeDataApi');
 const normalize = require('../lib/normalize');
 const fetchAndParseMeta = require('../lib/fetchAndParseMeta');
 const { isThreadsUrl } = require('../lib/threadsMetadata');
@@ -134,17 +138,20 @@ function resolveUrls(call, { youtubeDataApi = false } = {}) {
         }
 
         // YouTube withholds the video title and description from
-        // non-allowlisted clients and its pages break the browser fallback
-        // (Trusted Types), so read them from the Data API. The page
-        // description is YouTube's site blurb even when the rest of the page
-        // metadata looks complete (e.g. Shorts), so every YouTube URL asks the
-        // API. Without a key, or over quota, the browser fallback still runs.
+        // non-allowlisted clients; its page description is always the site
+        // blurb. When enabled, the Data API supplies both for every YouTube
+        // video, because the rest of the page metadata can look complete.
+        //
+        // Otherwise (the default, or without a key / over quota) every YouTube
+        // video goes through the browser, which reads the description from
+        // the rendered page. This includes Shorts, whose og:title and image
+        // make the metadata look complete.
         const video =
           youtubeDataApi && isYouTubeUrl(targetUrl)
             ? await readYouTubeVideo(targetUrl)
             : null;
         if (video) {
-          // music.youtube.com serves an "unsupported browser" title instead.
+          // The page title can be the " - YouTube" placeholder.
           fetchResult.title = video.title;
           fetchResult.summary = video.summary;
           if (fetchResult.topImageUrl === undefined) {
@@ -157,8 +164,23 @@ function resolveUrls(call, { youtubeDataApi = false } = {}) {
         // every Facebook URL that metadata and the embed could not read, and
         // reported that text as the post, so Facebook is never scraped.
         const isFacebook = isFacebookUrl(targetUrl);
+        const isYouTubeVideo =
+          !video && isYouTubeUrl(targetUrl) && getVideoId(targetUrl) !== null;
         if (fetchResult.isIncomplete && !isGone && !isFacebook) {
-          fetchResult.merge(await limit(() => scrape(targetUrl)));
+          const scraped = await limit(() => scrape(targetUrl));
+          fetchResult.merge(scraped);
+          // The page summary is the site blurb; merge() keeps the longer one.
+          if (isYouTubeVideo) fetchResult.summary = scraped.summary;
+        } else if (isYouTubeVideo) {
+          // Complete metadata (a Short) still lacks the description. A failed
+          // scrape keeps the metadata result rather than failing the URL.
+          try {
+            const scraped = await limit(() => scrape(targetUrl));
+            fetchResult.summary = scraped.summary;
+          } catch (e) {
+            // eslint-disable-next-line no-console
+            console.error('[scrape] YouTube description', targetUrl, e);
+          }
         }
 
         logResolution(url, fetchResult);
