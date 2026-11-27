@@ -20,6 +20,18 @@ function normalize(url) {
     // Avoid reserializing the query at all when there is no click ID to remove.
     if (parsed.searchParams.has('fbclid')) parsed.searchParams.delete('fbclid');
     normalized = parsed.toString();
+
+    // A YouTube Music track is the same video as www.youtube.com/watch, whose
+    // page carries its title and description; the Music page only shows an
+    // "unsupported browser" notice or "YouTube Music". Playlists stay.
+    const videoId = parsed.searchParams.get('v');
+    if (
+      parsed.hostname === 'music.youtube.com' &&
+      parsed.pathname === '/watch' &&
+      /^[\w-]{11}$/.test(videoId || '')
+    ) {
+      normalized = `https://www.youtube.com/watch?v=${videoId}`;
+    }
   } catch (e) {
     throw new ResolveError(ResolveErrorEnum.INVALID_URL, e);
   }

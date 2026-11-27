@@ -5,7 +5,7 @@ const launchOrConnect = require('./launchOrConnect');
 const ResolveError = require('./ResolveError');
 const extractArticle = require('./extractArticle');
 const ScrapeResult = require('./ScrapeResult');
-const { isYouTubeUrl } = require('./youtubeDataApi');
+const { isYouTubeUrl, getVideoId } = require('./youtubeDataApi');
 const { readYouTubeDescription } = require('./youtubeWatchPage');
 const rollbar = require('./rollbar');
 
@@ -355,7 +355,11 @@ async function scrapePage(url, page) {
       );
       if (ogImageMeta) return ogImageMeta.content;
 
-      const contentImgs = Array.from(document.querySelectorAll('img'));
+      // An <img> without src (lazy-loaded, e.g. YouTube) would resolve to the
+      // page URL itself.
+      const contentImgs = Array.from(
+        document.querySelectorAll('img')
+      ).filter(img => img.getAttribute('src'));
       if (contentImgs.length === 0) return '';
 
       const largestImg = contentImgs.slice(1).reduce((largestImage, img) => {
@@ -426,11 +430,19 @@ async function scrapePage(url, page) {
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
   }
 
-  // music.youtube.com pages carry a play queue, not a video description.
+  // music.youtube.com pages carry a play queue, not a video description;
+  // tracks are already rewritten to www.youtube.com by normalize().
   const youtubeDescription =
     isYouTubeUrl(url) && new URL(url).hostname !== 'music.youtube.com'
       ? readYouTubeDescription(html)
       : null;
+
+  // YouTube thumbnails have a fixed URL per video; the page only has
+  // lazy-loaded placeholders.
+  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
+  if (videoId) {
+    topImageUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  }
 
   return new ScrapeResult({
     canonical,

@@ -23,6 +23,17 @@ describe('normalize', () => {
     expect(normalize(url)).toBe(expected);
   });
 
+  it('should open a YouTube Music track as its YouTube video', () => {
+    expect(
+      normalize(
+        'https://music.youtube.com/watch?v=TdVUMSbRdMM&si=G5C456hvdpf9yzTb&drli=1'
+      )
+    ).toBe('https://www.youtube.com/watch?v=TdVUMSbRdMM');
+    expect(normalize('https://music.youtube.com/playlist?list=OLAK5uy_k')).toBe(
+      'https://music.youtube.com/playlist?list=OLAK5uy_k'
+    );
+  });
+
   it('should throw in case of malformed URL', () => {
     const url = 'malformed url';
     expect(() => normalize(url)).toThrowErrorMatchingInlineSnapshot(

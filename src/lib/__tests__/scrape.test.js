@@ -168,6 +168,14 @@ describe('scrape request interception', () => {
     expect(ua).not.toContain('HeadlessChrome');
   });
 
+  it('uses the fixed YouTube thumbnail URL instead of page images', async () => {
+    const scrape = require('../scrape');
+    const result = await scrape('https://www.youtube.com/watch?v=TdVUMSbRdMM');
+    expect(result.topImageUrl).toBe(
+      'https://i.ytimg.com/vi/TdVUMSbRdMM/hqdefault.jpg'
+    );
+  });
+
   it('honors SCRAPE_USER_AGENT override', async () => {
     process.env.SCRAPE_USER_AGENT = 'MyBot/9.9';
     const scrape = require('../scrape');
