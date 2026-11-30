@@ -147,15 +147,17 @@ function resolveUrls(call) {
         // every Facebook URL that metadata and the embed could not read, and
         // reported that text as the post, so Facebook is never scraped.
         const isFacebook = isFacebookUrl(targetUrl);
+        const pageTitle = fetchResult.title;
+        let scraped;
         if (fetchResult.isIncomplete && !isGone && !isFacebook) {
-          const scraped = await limit(() => scrape(targetUrl));
+          scraped = await limit(() => scrape(targetUrl));
           fetchResult.merge(scraped);
           // The page summary is the site blurb; merge() keeps the longer one.
           if (videoId) fetchResult.summary = scraped.summary;
         } else if (videoId) {
           // A failed scrape keeps the complete metadata of a Short.
           try {
-            const scraped = await limit(() => scrape(targetUrl));
+            scraped = await limit(() => scrape(targetUrl));
             fetchResult.summary = scraped.summary;
           } catch (e) {
             // eslint-disable-next-line no-console
@@ -164,13 +166,20 @@ function resolveUrls(call) {
         }
 
         if (videoId) {
-          // The page title may be translated or carry " - YouTube".
-          if (youtubeTitle) fetchResult.title = youtubeTitle;
-          // Neither oEmbed nor the page names the video: it is removed,
-          // private, or YouTube served a degraded page.
-          if (isPlaceholderTitle(fetchResult.title)) {
+          // merge() keeps the longer title, which can be the " - YouTube"
+          // placeholder over a short real one. Prefer oEmbed (the original
+          // title), then a real title from the browser or the page.
+          const title =
+            youtubeTitle ||
+            [scraped && scraped.title, pageTitle].find(
+              t => t && !isPlaceholderTitle(t)
+            );
+          // No source names the video: it is removed, private, or YouTube
+          // served a degraded page.
+          if (!title) {
             throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
           }
+          fetchResult.title = title;
         }
 
         logResolution(url, fetchResult);

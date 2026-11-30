@@ -771,6 +771,32 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
+    it('keeps a short scraped title over the longer placeholder', async () => {
+      readYouTubeTitle.mockResolvedValue(null);
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      scrape.mockResolvedValue(
+        new ScrapeResult({ canonical: video, title: '晚安', summary: 'd' })
+      );
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({ title: '晚安', successfully_resolved: true })
+      );
+    });
+
+    it('accepts an oEmbed title that reads like the placeholder', async () => {
+      readYouTubeTitle.mockResolvedValue('YouTube');
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'YouTube',
+          successfully_resolved: true,
+        })
+      );
+    });
+
     it('reports a failure when no title names the video', async () => {
       readYouTubeTitle.mockResolvedValue(null);
       fetchAndParseMeta.mockResolvedValue(placeholderPage());

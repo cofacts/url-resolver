@@ -430,16 +430,15 @@ async function scrapePage(url, page) {
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
   }
 
-  // music.youtube.com pages carry a play queue, not a video description;
-  // tracks are already rewritten to www.youtube.com by normalize().
-  const youtubeDescription =
-    isYouTubeUrl(url) && new URL(url).hostname !== 'music.youtube.com'
-      ? readYouTubeDescription(html)
-      : null;
+  // Only a video page has a description, matched to its video ID.
+  // music.youtube.com tracks are rewritten to www.youtube.com by normalize().
+  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
+  const youtubeDescription = videoId
+    ? readYouTubeDescription(html, videoId)
+    : null;
 
   // YouTube thumbnails have a fixed URL per video; the page only has
   // lazy-loaded placeholders.
-  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
   if (videoId) {
     topImageUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
   }

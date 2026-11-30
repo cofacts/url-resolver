@@ -2,42 +2,102 @@
 // in the page data it embeds, not in a meta tag (the meta description is the
 // site blurb). Readability on the rendered page often returns the
 // recommended-videos sidebar instead, so the description is read from that
-// data: ytInitialData for videos and live streams, ytInitialPlayerResponse for
-// Shorts. These are internal structures (observed Nov 2026), not an API.
+// data: videoSecondaryInfoRenderer in the ytInitialData whose
+// currentVideoEndpoint is the requested video, or the videoDetails with that
+// videoId (Shorts). These are internal
+// structures (observed Nov 2026), not an API.
 
 /**
- * @param {string} html the JS-rendered watch page
- * @param {string} key JSON key holding the string
- * @param {number} from index to search from
- * @returns {?string} the decoded string value, or null when absent
+ * @param {string} text
+ * @param {number} start index of an opening `{`
+ * @returns {?object} the JSON object starting there, or null
  */
-function readJsonString(html, key, from) {
-  const re = new RegExp(
-    `"${key}":(?:\\{"content":)?("(?:[^"\\\\]|\\\\.)*")`,
-    'g'
-  );
-  re.lastIndex = from;
-  const m = re.exec(html);
-  if (!m) return null;
-  try {
-    return JSON.parse(m[1]);
-  } catch (e) {
-    return null;
+function parseObjectAt(text, start) {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') i++;
+      else if (c === '"') inString = false;
+    } else if (c === '"') {
+      inString = true;
+    } else if (c === '{') {
+      depth++;
+    } else if (c === '}' && --depth === 0) {
+      try {
+        return JSON.parse(text.slice(start, i + 1));
+      } catch (e) {
+        return null;
+      }
+    }
   }
+  return null;
+}
+
+/**
+ * @param {string} html
+ * @param {string} prefix text right before an object, e.g. `"videoDetails":`
+ * @returns {object[]} every parseable object following `prefix`
+ */
+function objectsAfter(html, prefix) {
+  const needle = `${prefix}{`;
+  const found = [];
+  let at = -1;
+  while ((at = html.indexOf(needle, at + 1)) >= 0) {
+    const obj = parseObjectAt(html, at + needle.length - 1);
+    if (obj) found.push(obj);
+  }
+  return found;
+}
+
+/**
+ * @param {object} data a ytInitialData object
+ * @returns {?string} its watch page's description, or null
+ */
+function rendererDescription(data) {
+  const contents =
+    data.contents &&
+    data.contents.twoColumnWatchNextResults &&
+    data.contents.twoColumnWatchNextResults.results &&
+    data.contents.twoColumnWatchNextResults.results.results &&
+    data.contents.twoColumnWatchNextResults.results.results.contents;
+  for (const item of contents || []) {
+    const info = item.videoSecondaryInfoRenderer;
+    const description = info && info.attributedDescription;
+    if (description && typeof description.content === 'string') {
+      return description.content;
+    }
+  }
+  return null;
 }
 
 /**
  * @param {string} html the JS-rendered watch page
+ * @param {string} videoId the watched video
  * @returns {?string} the video description ('' when the video has none), or
- *   null when the page data is not found
+ *   null when no page data of that video is found
  */
-function readYouTubeDescription(html) {
-  const info = html.indexOf('"videoSecondaryInfoRenderer"');
-  if (info >= 0) {
-    const description = readJsonString(html, 'attributedDescription', info);
-    if (description !== null) return description;
+function readYouTubeDescription(html, videoId) {
+  for (const data of objectsAfter(html, 'ytInitialData = ')) {
+    const endpoint = data.currentVideoEndpoint;
+    const watched =
+      endpoint && endpoint.watchEndpoint && endpoint.watchEndpoint.videoId;
+    if (watched === videoId) {
+      const description = rendererDescription(data);
+      if (description !== null) return description;
+    }
   }
-  return readJsonString(html, 'shortDescription', 0);
+  // The page can carry player data for other videos (e.g. a preview).
+  for (const details of objectsAfter(html, '"videoDetails":')) {
+    if (
+      details.videoId === videoId &&
+      typeof details.shortDescription === 'string'
+    ) {
+      return details.shortDescription;
+    }
+  }
+  return null;
 }
 
 module.exports = { readYouTubeDescription };
