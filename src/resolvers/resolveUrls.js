@@ -142,7 +142,10 @@ function resolveUrls(call) {
         // browser for the description, including Shorts, whose og:title and
         // image make the metadata look complete.
         const videoId = isYouTubeUrl(targetUrl) ? getVideoId(targetUrl) : null;
-        const youtubeTitle = videoId ? await readYouTubeTitle(videoId) : null;
+        // Runs alongside the scrape; it resolves to null on any failure.
+        const youtubeTitlePromise = videoId
+          ? readYouTubeTitle(videoId)
+          : Promise.resolve(null);
 
         // In the full-pipeline check behind this rule (Nov 2026, see PR #80),
         // Puppeteer reached only Facebook's login wall or an error page for
@@ -151,20 +154,21 @@ function resolveUrls(call) {
         const isFacebook = isFacebookUrl(targetUrl);
         const pageTitle = fetchResult.title;
         let scraped;
-        if (fetchResult.isIncomplete && !isGone && !isFacebook) {
-          scraped = await limit(() => scrape(targetUrl));
-          fetchResult.merge(scraped);
-          // The page summary is the site blurb; merge() keeps the longer one.
-          if (videoId) fetchResult.summary = scraped.summary;
-        } else if (videoId) {
-          // A failed scrape keeps the complete metadata of a Short.
+        if (videoId) {
+          // A failed scrape leaves the title to oEmbed or the page metadata.
           try {
             scraped = await limit(() => scrape(targetUrl));
-            fetchResult.summary = scraped.summary;
           } catch (e) {
             // eslint-disable-next-line no-console
-            console.error('[scrape] YouTube description', targetUrl, e);
+            console.error('[scrape] YouTube', targetUrl, e);
           }
+          if (scraped) fetchResult.merge(scraped);
+          // Only the scraped description is matched to the video ID; the page
+          // metadata can carry the site blurb even when every field is set,
+          // and merge() keeps the longer summary.
+          fetchResult.summary = scraped ? scraped.summary : '';
+        } else if (fetchResult.isIncomplete && !isGone && !isFacebook) {
+          fetchResult.merge(await limit(() => scrape(targetUrl)));
         }
 
         if (videoId) {
@@ -172,7 +176,7 @@ function resolveUrls(call) {
           // placeholder over a short real one. Prefer oEmbed (the original
           // title), then a real title from the browser or the page.
           const title =
-            youtubeTitle ||
+            (await youtubeTitlePromise) ||
             [scraped && scraped.title, pageTitle].find(
               t => t && !isPlaceholderTitle(t)
             );
@@ -182,6 +186,8 @@ function resolveUrls(call) {
             throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
           }
           fetchResult.title = title;
+          // A degraded page can carry a generic og:image, which merge() keeps.
+          fetchResult.topImageUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
         }
 
         logResolution(url, fetchResult);

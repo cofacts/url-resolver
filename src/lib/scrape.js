@@ -437,12 +437,6 @@ async function scrapePage(url, page) {
     ? readYouTubeDescription(html, videoId)
     : null;
 
-  // YouTube thumbnails have a fixed URL per video; the page only has
-  // lazy-loaded placeholders.
-  if (videoId) {
-    topImageUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
-  }
-
   return new ScrapeResult({
     canonical,
     title: resultArticle.title,

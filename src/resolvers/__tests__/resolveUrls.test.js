@@ -761,6 +761,21 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
+    it('keeps the oEmbed title when the scrape of a degraded page fails', async () => {
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      scrape.mockRejectedValue(new Error('timeout'));
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'oEmbed title',
+          summary: '',
+          top_image_url: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/hqdefault.jpg',
+          successfully_resolved: true,
+        })
+      );
+    });
+
     it('opens a short link to a YouTube Music track as the video', async () => {
       unshorten.mockResolvedValue({
         url: 'https://music.youtube.com/watch?v=CC-Eg2vK5gw&si=x',
@@ -836,14 +851,28 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
-    it("keeps a Short's metadata when its scrape fails", async () => {
+    it("keeps a Short's title but not its unverified page summary when the scrape fails", async () => {
       unshorten.mockResolvedValue({ url: short, status: 200 });
       readYouTubeTitle.mockResolvedValue(null);
+      fetchAndParseMeta.mockResolvedValue(
+        new ScrapeResult({
+          canonical: short,
+          title: 'Short title',
+          summary: 'site blurb',
+          topImageUrl: 'https://i.ytimg.com/vi/WcKRv6YUHd0/oar2.jpg',
+          status: 200,
+        })
+      );
       scrape.mockRejectedValue(new Error('timeout'));
       const call = makeCall(short);
       await resolveUrls(call);
       expect(call.write).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'title', successfully_resolved: true })
+        expect.objectContaining({
+          title: 'Short title',
+          summary: '',
+          top_image_url: 'https://i.ytimg.com/vi/WcKRv6YUHd0/hqdefault.jpg',
+          successfully_resolved: true,
+        })
       );
     });
 
