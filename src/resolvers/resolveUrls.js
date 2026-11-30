@@ -11,6 +11,7 @@ const {
   getVideoId,
   isPlaceholderTitle,
   readYouTubeTitle,
+  toVideoPageUrl,
 } = require('../lib/youtube');
 const normalize = require('../lib/normalize');
 const fetchAndParseMeta = require('../lib/fetchAndParseMeta');
@@ -78,7 +79,8 @@ async function resolveTargetUrl(url) {
     targetUrl = url;
   }
   if (isFacebookUrl(targetUrl)) return resolveFacebookUrl(targetUrl, url);
-  return targetUrl;
+  // After unshorten, so short links to YouTube Music are covered too.
+  return toVideoPageUrl(targetUrl);
 }
 
 function resolveUrls(call) {

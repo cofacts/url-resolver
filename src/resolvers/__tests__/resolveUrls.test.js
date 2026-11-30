@@ -761,6 +761,16 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
+    it('opens a short link to a YouTube Music track as the video', async () => {
+      unshorten.mockResolvedValue({
+        url: 'https://music.youtube.com/watch?v=CC-Eg2vK5gw&si=x',
+        status: 200,
+      });
+      await resolveUrls(makeCall('https://bit.ly/song'));
+      expect(fetchAndParseMeta).toHaveBeenCalledWith(video);
+      expect(scrape).toHaveBeenCalledWith(video);
+    });
+
     it('keeps the page title when oEmbed fails', async () => {
       readYouTubeTitle.mockResolvedValue(null);
       fetchAndParseMeta.mockResolvedValue(placeholderPage());

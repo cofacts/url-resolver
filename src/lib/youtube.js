@@ -51,6 +51,29 @@ function getVideoId(url) {
 }
 
 /**
+ * A YouTube Music track is the same video as www.youtube.com/watch, whose
+ * page carries its title and description; the Music page only shows an
+ * "unsupported browser" notice or "YouTube Music". Playlists stay.
+ *
+ * @param {string} url
+ * @returns {string} the www.youtube.com watch URL for a Music track, else url
+ */
+function toVideoPageUrl(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch (e) {
+    return url;
+  }
+  const id = u.searchParams.get('v');
+  return u.hostname === 'music.youtube.com' &&
+    u.pathname === '/watch' &&
+    /^[\w-]{11}$/.test(id || '')
+    ? `https://www.youtube.com/watch?v=${id}`
+    : url;
+}
+
+/**
  * A title YouTube serves in place of the video's: " - YouTube", "YouTube".
  *
  * @param {?string} title
@@ -97,4 +120,5 @@ module.exports = {
   getVideoId,
   isPlaceholderTitle,
   readYouTubeTitle,
+  toVideoPageUrl,
 };

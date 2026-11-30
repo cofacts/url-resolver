@@ -6,6 +6,7 @@ const {
   getVideoId,
   isPlaceholderTitle,
   readYouTubeTitle,
+  toVideoPageUrl,
 } = require('../youtube');
 
 const VIDEO = 'https://www.youtube.com/watch?v=CC-Eg2vK5gw';
@@ -40,6 +41,19 @@ describe('getVideoId', () => {
     ['https://www.youtube.com/@channel', null],
   ])('%s -> %s', (url, expected) => {
     expect(getVideoId(url)).toBe(expected);
+  });
+});
+
+describe('toVideoPageUrl', () => {
+  it('opens a YouTube Music track as its YouTube video, keeping playlists', () => {
+    expect(
+      toVideoPageUrl(
+        'https://music.youtube.com/watch?v=TdVUMSbRdMM&si=G5C456hvdpf9yzTb&drli=1'
+      )
+    ).toBe('https://www.youtube.com/watch?v=TdVUMSbRdMM');
+    expect(
+      toVideoPageUrl('https://music.youtube.com/playlist?list=OLAK5uy_k')
+    ).toBe('https://music.youtube.com/playlist?list=OLAK5uy_k');
   });
 });
 
