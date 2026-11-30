@@ -37,6 +37,16 @@ describe('extractArticle', () => {
     expect(article.textContent).toBe(SITE_BLURB);
   });
 
+  it('tolerates a meta description without content', () => {
+    const doc = page(
+      `<article><p>${'正文內容說明。'.repeat(90)}</p></article>`
+    );
+    doc.head.innerHTML = '<meta name="description">';
+    expect(extractArticle(doc, Readability).textContent).toContain(
+      '正文內容說明'
+    );
+  });
+
   it('drops form controls and player widgets from the text', () => {
     const body =
       '<article><div class="view-count">瀏覽數 12,441</div>' +

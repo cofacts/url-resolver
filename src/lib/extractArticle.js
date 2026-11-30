@@ -26,8 +26,9 @@ function extractArticle(document, Readability) {
     )
     .forEach(el => el.remove());
 
-  // Readability records an attempt each time its first pass finds less than
-  // 500 characters of content, then retries with looser filters and keeps the
+  // _attempts is a private Readability field (checked on 0.6.x): it records
+  // an attempt each time the first pass finds less than 500 characters of
+  // content, then Readability retries with looser filters and keeps the
   // longest result.
   const parse = doc => {
     const reader = new Readability(doc);
