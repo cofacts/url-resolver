@@ -5,7 +5,7 @@ const launchOrConnect = require('./launchOrConnect');
 const ResolveError = require('./ResolveError');
 const extractArticle = require('./extractArticle');
 const ScrapeResult = require('./ScrapeResult');
-const { isYouTubeUrl, getVideoId } = require('./youtubeDataApi');
+const { isYouTubeUrl, getVideoId } = require('./youtube');
 const { readYouTubeDescription } = require('./youtubeWatchPage');
 const rollbar = require('./rollbar');
 

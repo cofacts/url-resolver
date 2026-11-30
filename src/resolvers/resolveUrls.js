@@ -9,13 +9,18 @@ const { readFacebookEmbed } = require('../lib/facebookEmbed');
 const {
   isYouTubeUrl,
   getVideoId,
-  readYouTubeVideo,
-} = require('../lib/youtubeDataApi');
+  isPlaceholderTitle,
+  readYouTubeTitle,
+} = require('../lib/youtube');
 const normalize = require('../lib/normalize');
 const fetchAndParseMeta = require('../lib/fetchAndParseMeta');
 const { isThreadsUrl } = require('../lib/threadsMetadata');
 const ResolveError = require('../lib/ResolveError');
 const ScrapeResult = require('../lib/ScrapeResult');
+const {
+  ResolveError: ResolveErrorEnum,
+  // eslint-disable-next-line node/no-unpublished-require
+} = require('../lib/resolve_error_pb');
 
 const SCRAPE_MAX_CONCURRENCY =
   parseInt(process.env.SCRAPE_MAX_CONCURRENCY, 10) || 3;
@@ -76,15 +81,7 @@ async function resolveTargetUrl(url) {
   return targetUrl;
 }
 
-/**
- * @param {object} call gRPC server call
- * @param {object} [options]
- * @param {boolean} [options.youtubeDataApi=false] read YouTube videos from the
- *   Data API. Its policies allow storing that data for at most 30 days, so it
- *   is off unless the caller does not persist the result; to be exposed as a
- *   request option with the full-text mode (cofacts/kb#43).
- */
-function resolveUrls(call, { youtubeDataApi = false } = {}) {
+function resolveUrls(call) {
   const { urls } = call.request;
   return Promise.all(
     urls.map(async url => {
@@ -137,49 +134,42 @@ function resolveUrls(call, { youtubeDataApi = false } = {}) {
           }
         }
 
-        // YouTube withholds the video title and description from
-        // non-allowlisted clients; its page description is always the site
-        // blurb. When enabled, the Data API supplies both for every YouTube
-        // video, because the rest of the page metadata can look complete.
-        //
-        // Otherwise (the default, or without a key / over quota) every YouTube
-        // video goes through the browser, which reads the description from
-        // the rendered page. This includes Shorts, whose og:title and image
-        // make the metadata look complete.
-        const video =
-          youtubeDataApi && isYouTubeUrl(targetUrl)
-            ? await readYouTubeVideo(targetUrl)
-            : null;
-        if (video) {
-          // The page title can be the " - YouTube" placeholder.
-          fetchResult.title = video.title;
-          fetchResult.summary = video.summary;
-          if (fetchResult.topImageUrl === undefined) {
-            fetchResult.topImageUrl = video.topImageUrl;
-          }
-        }
+        // YouTube can withhold the title and description from CofactsBot,
+        // and its page description is always the site blurb, so every
+        // YouTube video takes its title from oEmbed and goes through the
+        // browser for the description, including Shorts, whose og:title and
+        // image make the metadata look complete.
+        const videoId = isYouTubeUrl(targetUrl) ? getVideoId(targetUrl) : null;
+        const youtubeTitle = videoId ? await readYouTubeTitle(videoId) : null;
 
         // In the full-pipeline check behind this rule (Nov 2026, see PR #80),
         // Puppeteer reached only Facebook's login wall or an error page for
         // every Facebook URL that metadata and the embed could not read, and
         // reported that text as the post, so Facebook is never scraped.
         const isFacebook = isFacebookUrl(targetUrl);
-        const isYouTubeVideo =
-          !video && isYouTubeUrl(targetUrl) && getVideoId(targetUrl) !== null;
         if (fetchResult.isIncomplete && !isGone && !isFacebook) {
           const scraped = await limit(() => scrape(targetUrl));
           fetchResult.merge(scraped);
           // The page summary is the site blurb; merge() keeps the longer one.
-          if (isYouTubeVideo) fetchResult.summary = scraped.summary;
-        } else if (isYouTubeVideo) {
-          // Complete metadata (a Short) still lacks the description. A failed
-          // scrape keeps the metadata result rather than failing the URL.
+          if (videoId) fetchResult.summary = scraped.summary;
+        } else if (videoId) {
+          // A failed scrape keeps the complete metadata of a Short.
           try {
             const scraped = await limit(() => scrape(targetUrl));
             fetchResult.summary = scraped.summary;
           } catch (e) {
             // eslint-disable-next-line no-console
             console.error('[scrape] YouTube description', targetUrl, e);
+          }
+        }
+
+        if (videoId) {
+          // The page title may be translated or carry " - YouTube".
+          if (youtubeTitle) fetchResult.title = youtubeTitle;
+          // Neither oEmbed nor the page names the video: it is removed,
+          // private, or YouTube served a degraded page.
+          if (isPlaceholderTitle(fetchResult.title)) {
+            throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
           }
         }
 

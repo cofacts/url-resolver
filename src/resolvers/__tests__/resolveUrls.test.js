@@ -8,11 +8,11 @@ jest.mock('../../lib/facebookEmbed', () => ({
 }));
 const { resolveFacebookUrl } = require('../../lib/resolveFacebookUrl');
 const { readFacebookEmbed } = require('../../lib/facebookEmbed');
-jest.mock('../../lib/youtubeDataApi', () => ({
-  ...jest.requireActual('../../lib/youtubeDataApi'),
-  readYouTubeVideo: jest.fn(),
+jest.mock('../../lib/youtube', () => ({
+  ...jest.requireActual('../../lib/youtube'),
+  readYouTubeTitle: jest.fn(),
 }));
-const { readYouTubeVideo } = require('../../lib/youtubeDataApi');
+const { readYouTubeTitle } = require('../../lib/youtube');
 jest.mock('../../lib/unshorten');
 jest.mock('../../lib/normalize');
 jest.mock('../../lib/fetchAndParseMeta');
@@ -723,6 +723,7 @@ describe('target resolution through resolveUrls', () => {
 
   describe('YouTube', () => {
     const video = 'https://www.youtube.com/watch?v=CC-Eg2vK5gw';
+    const short = 'https://www.youtube.com/shorts/WcKRv6YUHd0';
     const placeholderPage = () =>
       new ScrapeResult({
         canonical: video,
@@ -733,75 +734,75 @@ describe('target resolution through resolveUrls', () => {
 
     beforeEach(() => {
       unshorten.mockResolvedValue({ url: video, status: 200 });
-      readYouTubeVideo.mockReset().mockResolvedValue({
-        title: 'API title',
-        summary: 'Video description',
-        topImageUrl: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/maxresdefault.jpg',
-      });
+      readYouTubeTitle.mockReset().mockResolvedValue('oEmbed title');
+      scrape.mockResolvedValue(
+        new ScrapeResult({
+          canonical: video,
+          title: 'Page title - YouTube',
+          summary: 'Video description',
+          topImageUrl: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/hqdefault.jpg',
+        })
+      );
     });
 
-    it('uses the Data API title and description and skips the browser', async () => {
+    it('takes the oEmbed title and the scraped description', async () => {
       fetchAndParseMeta.mockResolvedValue(placeholderPage());
       const call = makeCall('https://youtu.be/CC-Eg2vK5gw');
-      await resolveUrls(call, { youtubeDataApi: true });
-      expect(readYouTubeVideo).toHaveBeenCalledWith(video);
-      expect(scrape).not.toHaveBeenCalled();
+      await resolveUrls(call);
+      expect(readYouTubeTitle).toHaveBeenCalledWith('CC-Eg2vK5gw');
+      expect(scrape).toHaveBeenCalledWith(video);
       expect(call.write).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: 'API title',
+          title: 'oEmbed title',
           summary: 'Video description',
-          top_image_url: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/maxresdefault.jpg',
+          top_image_url: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/hqdefault.jpg',
           successfully_resolved: true,
         })
       );
     });
 
-    it('uses the Data API description even when the page looks complete', async () => {
+    it('keeps the page title when oEmbed fails', async () => {
+      readYouTubeTitle.mockResolvedValue(null);
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
       const call = makeCall(video);
-      await resolveUrls(call, { youtubeDataApi: true });
-      expect(readYouTubeVideo).toHaveBeenCalledWith(video);
-      expect(scrape).not.toHaveBeenCalled();
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Page title - YouTube' })
+      );
+    });
+
+    it('reports a failure when no title names the video', async () => {
+      readYouTubeTitle.mockResolvedValue(null);
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      scrape.mockResolvedValue(
+        new ScrapeResult({ canonical: video, title: ' - YouTube', summary: '' })
+      );
+      const call = makeCall(video);
+      await resolveUrls(call);
       expect(call.write).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: 'API title',
-          summary: 'Video description',
-          top_image_url: 'image',
+          error: ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR,
         })
       );
     });
 
-    it('does not call the Data API for other hosts', async () => {
-      const page = 'https://example.com/a';
-      unshorten.mockResolvedValue({ url: page, status: 200 });
-      await resolveUrls(makeCall(page), { youtubeDataApi: true });
-      expect(fetchAndParseMeta).toHaveBeenCalledWith(page);
-      expect(readYouTubeVideo).not.toHaveBeenCalled();
-    });
-
-    it('leaves the Data API off by default', async () => {
-      fetchAndParseMeta.mockResolvedValue(placeholderPage());
-      await resolveUrls(makeCall(video));
-      expect(readYouTubeVideo).not.toHaveBeenCalled();
-      expect(scrape).toHaveBeenCalledWith(video);
-    });
-
     it('scrapes a Short with complete metadata for its description', async () => {
-      const short = 'https://www.youtube.com/shorts/WcKRv6YUHd0';
       unshorten.mockResolvedValue({ url: short, status: 200 });
       scrape.mockResolvedValue(
         new ScrapeResult({ canonical: short, title: 't', summary: '' })
       );
       const call = makeCall(short);
       await resolveUrls(call);
+      expect(readYouTubeTitle).toHaveBeenCalledWith('WcKRv6YUHd0');
       expect(scrape).toHaveBeenCalledWith(short);
       expect(call.write).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'title', summary: '' })
+        expect.objectContaining({ title: 'oEmbed title', summary: '' })
       );
     });
 
     it("keeps a Short's metadata when its scrape fails", async () => {
-      const short = 'https://www.youtube.com/shorts/WcKRv6YUHd0';
       unshorten.mockResolvedValue({ url: short, status: 200 });
+      readYouTubeTitle.mockResolvedValue(null);
       scrape.mockRejectedValue(new Error('timeout'));
       const call = makeCall(short);
       await resolveUrls(call);
@@ -810,11 +811,16 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
-    it('falls back to the browser when the Data API has no result', async () => {
-      readYouTubeVideo.mockResolvedValue(null);
-      fetchAndParseMeta.mockResolvedValue(placeholderPage());
-      await resolveUrls(makeCall(video), { youtubeDataApi: true });
-      expect(scrape).toHaveBeenCalledWith(video);
+    it('leaves other hosts and YouTube playlists alone', async () => {
+      for (const page of [
+        'https://example.com/a',
+        'https://www.youtube.com/playlist?list=PL1',
+      ]) {
+        unshorten.mockResolvedValue({ url: page, status: 200 });
+        await resolveUrls(makeCall(page));
+      }
+      expect(readYouTubeTitle).not.toHaveBeenCalled();
+      expect(scrape).not.toHaveBeenCalled();
     });
   });
 });
