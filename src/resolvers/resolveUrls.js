@@ -6,11 +6,22 @@ const {
   resolveFacebookUrl,
 } = require('../lib/resolveFacebookUrl');
 const { readFacebookEmbed } = require('../lib/facebookEmbed');
+const {
+  isYouTubeUrl,
+  getVideoId,
+  isPlaceholderTitle,
+  readYouTubeTitle,
+  toVideoPageUrl,
+} = require('../lib/youtube');
 const normalize = require('../lib/normalize');
 const fetchAndParseMeta = require('../lib/fetchAndParseMeta');
 const { isThreadsUrl } = require('../lib/threadsMetadata');
 const ResolveError = require('../lib/ResolveError');
 const ScrapeResult = require('../lib/ScrapeResult');
+const {
+  ResolveError: ResolveErrorEnum,
+  // eslint-disable-next-line node/no-unpublished-require
+} = require('../lib/resolve_error_pb');
 
 const SCRAPE_MAX_CONCURRENCY =
   parseInt(process.env.SCRAPE_MAX_CONCURRENCY, 10) || 3;
@@ -68,7 +79,8 @@ async function resolveTargetUrl(url) {
     targetUrl = url;
   }
   if (isFacebookUrl(targetUrl)) return resolveFacebookUrl(targetUrl, url);
-  return targetUrl;
+  // After unshorten, so short links to YouTube Music are covered too.
+  return toVideoPageUrl(targetUrl);
 }
 
 function resolveUrls(call) {
@@ -124,13 +136,58 @@ function resolveUrls(call) {
           }
         }
 
+        // YouTube can withhold the title and description from CofactsBot,
+        // and its page description is always the site blurb, so every
+        // YouTube video takes its title from oEmbed and goes through the
+        // browser for the description, including Shorts, whose og:title and
+        // image make the metadata look complete.
+        const videoId = isYouTubeUrl(targetUrl) ? getVideoId(targetUrl) : null;
+        // Runs alongside the scrape; it resolves to null on any failure.
+        const youtubeTitlePromise = videoId
+          ? readYouTubeTitle(videoId)
+          : Promise.resolve(null);
+
         // In the full-pipeline check behind this rule (Nov 2026, see PR #80),
         // Puppeteer reached only Facebook's login wall or an error page for
         // every Facebook URL that metadata and the embed could not read, and
         // reported that text as the post, so Facebook is never scraped.
         const isFacebook = isFacebookUrl(targetUrl);
-        if (fetchResult.isIncomplete && !isGone && !isFacebook) {
+        const pageTitle = fetchResult.title;
+        let scraped;
+        if (videoId) {
+          // A failed scrape leaves the title to oEmbed or the page metadata.
+          try {
+            scraped = await limit(() => scrape(targetUrl));
+          } catch (e) {
+            // eslint-disable-next-line no-console
+            console.error('[scrape] YouTube', targetUrl, e);
+          }
+          if (scraped) fetchResult.merge(scraped);
+          // Only the scraped description is matched to the video ID; the page
+          // metadata can carry the site blurb even when every field is set,
+          // and merge() keeps the longer summary.
+          fetchResult.summary = scraped ? scraped.summary : '';
+        } else if (fetchResult.isIncomplete && !isGone && !isFacebook) {
           fetchResult.merge(await limit(() => scrape(targetUrl)));
+        }
+
+        if (videoId) {
+          // merge() keeps the longer title, which can be the " - YouTube"
+          // placeholder over a short real one. Prefer oEmbed (the original
+          // title), then a real title from the browser or the page.
+          const title =
+            (await youtubeTitlePromise) ||
+            [scraped && scraped.title, pageTitle].find(
+              t => t && !isPlaceholderTitle(t)
+            );
+          // No source names the video: it is removed, private, or YouTube
+          // served a degraded page.
+          if (!title) {
+            throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
+          }
+          fetchResult.title = title;
+          // A degraded page can carry a generic og:image, which merge() keeps.
+          fetchResult.topImageUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
         }
 
         logResolution(url, fetchResult);

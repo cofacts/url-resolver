@@ -8,6 +8,11 @@ jest.mock('../../lib/facebookEmbed', () => ({
 }));
 const { resolveFacebookUrl } = require('../../lib/resolveFacebookUrl');
 const { readFacebookEmbed } = require('../../lib/facebookEmbed');
+jest.mock('../../lib/youtube', () => ({
+  ...jest.requireActual('../../lib/youtube'),
+  readYouTubeTitle: jest.fn(),
+}));
+const { readYouTubeTitle } = require('../../lib/youtube');
 jest.mock('../../lib/unshorten');
 jest.mock('../../lib/normalize');
 jest.mock('../../lib/fetchAndParseMeta');
@@ -714,5 +719,173 @@ describe('target resolution through resolveUrls', () => {
         successfully_resolved: true,
       })
     );
+  });
+
+  describe('YouTube', () => {
+    const video = 'https://www.youtube.com/watch?v=CC-Eg2vK5gw';
+    const short = 'https://www.youtube.com/shorts/WcKRv6YUHd0';
+    const placeholderPage = () =>
+      new ScrapeResult({
+        canonical: video,
+        title: ' - YouTube',
+        summary: 'site blurb',
+        status: 200,
+      });
+
+    beforeEach(() => {
+      unshorten.mockResolvedValue({ url: video, status: 200 });
+      readYouTubeTitle.mockReset().mockResolvedValue('oEmbed title');
+      scrape.mockResolvedValue(
+        new ScrapeResult({
+          canonical: video,
+          title: 'Page title - YouTube',
+          summary: 'Video description',
+          topImageUrl: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/hqdefault.jpg',
+        })
+      );
+    });
+
+    it('takes the oEmbed title and the scraped description', async () => {
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      const call = makeCall('https://youtu.be/CC-Eg2vK5gw');
+      await resolveUrls(call);
+      expect(readYouTubeTitle).toHaveBeenCalledWith('CC-Eg2vK5gw');
+      expect(scrape).toHaveBeenCalledWith(video);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'oEmbed title',
+          summary: 'Video description',
+          top_image_url: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/hqdefault.jpg',
+          successfully_resolved: true,
+        })
+      );
+    });
+
+    it('keeps the oEmbed title when the scrape of a degraded page fails', async () => {
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      scrape.mockRejectedValue(new Error('timeout'));
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'oEmbed title',
+          summary: '',
+          top_image_url: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/hqdefault.jpg',
+          successfully_resolved: true,
+        })
+      );
+    });
+
+    it('opens a short link to a YouTube Music track as the video', async () => {
+      unshorten.mockResolvedValue({
+        url: 'https://music.youtube.com/watch?v=CC-Eg2vK5gw&si=x',
+        status: 200,
+      });
+      await resolveUrls(makeCall('https://bit.ly/song'));
+      expect(fetchAndParseMeta).toHaveBeenCalledWith(video);
+      expect(scrape).toHaveBeenCalledWith(video);
+    });
+
+    it('keeps the page title when oEmbed fails', async () => {
+      readYouTubeTitle.mockResolvedValue(null);
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Page title - YouTube' })
+      );
+    });
+
+    it('keeps a short scraped title over the longer placeholder', async () => {
+      readYouTubeTitle.mockResolvedValue(null);
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      scrape.mockResolvedValue(
+        new ScrapeResult({ canonical: video, title: '晚安', summary: 'd' })
+      );
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({ title: '晚安', successfully_resolved: true })
+      );
+    });
+
+    it('accepts an oEmbed title that reads like the placeholder', async () => {
+      readYouTubeTitle.mockResolvedValue('YouTube');
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'YouTube',
+          successfully_resolved: true,
+        })
+      );
+    });
+
+    it('reports a failure when no title names the video', async () => {
+      readYouTubeTitle.mockResolvedValue(null);
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
+      scrape.mockResolvedValue(
+        new ScrapeResult({ canonical: video, title: ' - YouTube', summary: '' })
+      );
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          error: ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR,
+        })
+      );
+    });
+
+    it('scrapes a Short with complete metadata for its description', async () => {
+      unshorten.mockResolvedValue({ url: short, status: 200 });
+      scrape.mockResolvedValue(
+        new ScrapeResult({ canonical: short, title: 't', summary: '' })
+      );
+      const call = makeCall(short);
+      await resolveUrls(call);
+      expect(readYouTubeTitle).toHaveBeenCalledWith('WcKRv6YUHd0');
+      expect(scrape).toHaveBeenCalledWith(short);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'oEmbed title', summary: '' })
+      );
+    });
+
+    it("keeps a Short's title but not its unverified page summary when the scrape fails", async () => {
+      unshorten.mockResolvedValue({ url: short, status: 200 });
+      readYouTubeTitle.mockResolvedValue(null);
+      fetchAndParseMeta.mockResolvedValue(
+        new ScrapeResult({
+          canonical: short,
+          title: 'Short title',
+          summary: 'site blurb',
+          topImageUrl: 'https://i.ytimg.com/vi/WcKRv6YUHd0/oar2.jpg',
+          status: 200,
+        })
+      );
+      scrape.mockRejectedValue(new Error('timeout'));
+      const call = makeCall(short);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Short title',
+          summary: '',
+          top_image_url: 'https://i.ytimg.com/vi/WcKRv6YUHd0/hqdefault.jpg',
+          successfully_resolved: true,
+        })
+      );
+    });
+
+    it('leaves other hosts and YouTube playlists alone', async () => {
+      for (const page of [
+        'https://example.com/a',
+        'https://www.youtube.com/playlist?list=PL1',
+      ]) {
+        unshorten.mockResolvedValue({ url: page, status: 200 });
+        await resolveUrls(makeCall(page));
+      }
+      expect(readYouTubeTitle).not.toHaveBeenCalled();
+      expect(scrape).not.toHaveBeenCalled();
+    });
   });
 });
