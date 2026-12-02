@@ -31,19 +31,30 @@ const makeRes = ({ status = 200, location = null } = {}) => ({
 describe('unshorten', () => {
   beforeEach(() => fetch.mockReset());
 
-  it('throws BLOCKED_URL when a redirect points to a non-public address', async () => {
+  const blockedError = () =>
+    Object.assign(new Error('request failed'), {
+      code: new UrlNotAllowedError('').code,
+    });
+
+  it('throws NOT_REACHABLE when a redirect points to a non-public address', async () => {
     fetch
       .mockResolvedValueOnce(
         makeRes({ status: 301, location: 'http://internal.test/' })
       )
-      .mockRejectedValueOnce(
-        Object.assign(new Error('request failed'), {
-          code: new UrlNotAllowedError('').code,
-        })
-      );
+      .mockRejectedValueOnce(blockedError());
     await expect(unshorten(URL)).rejects.toMatchObject({
-      returnedError: ResolveErrorEnum.BLOCKED_URL,
+      returnedError: ResolveErrorEnum.NOT_REACHABLE,
+      code: 'ERR_URL_NOT_ALLOWED',
     });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a blocked http URL over https', async () => {
+    fetch.mockRejectedValueOnce(blockedError());
+    await expect(unshorten('http://internal.test/')).rejects.toMatchObject({
+      returnedError: ResolveErrorEnum.NOT_REACHABLE,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it('cancels an unfinished GET body at the socket and still follows its redirect', async () => {

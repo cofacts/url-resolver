@@ -42,18 +42,24 @@ function isUrlNotAllowedError(e) {
 }
 
 /**
+ * Callers get NOT_REACHABLE, the same as for a host that cannot be reached, so that
+ * they cannot tell which hostnames point to internal addresses. The log still shows
+ * the reason, and isUrlNotAllowedError() still recognizes the returned error.
+ *
  * @param {Error} e
  * @returns {ResolveError}
  */
 function toBlockedResolveError(e) {
-  return new ResolveError(ResolveErrorEnum.BLOCKED_URL, e);
+  const error = new ResolveError(ResolveErrorEnum.NOT_REACHABLE, e);
+  error.code = URL_NOT_ALLOWED;
+  return error;
 }
 
 /**
  * Only http(s) URLs are fetched; the agents check where they point.
  *
  * @param {string} url
- * @throws {ResolveError} BLOCKED_URL for other protocols, e.g. file:
+ * @throws {ResolveError} NOT_REACHABLE for other protocols, e.g. file:
  */
 function assertHttpUrl(url) {
   const { protocol } = new URL(url);

@@ -94,7 +94,7 @@ Local Chromium remains the default and works as a fallback — the Docker image 
 
 ## Internal destinations (SSRF)
 
-URLs come from users. url-resolver's own requests (redirect lookup, metadata, oEmbed, Facebook embed) only connect to public unicast addresses, on every redirect hop; a URL that points elsewhere returns `BLOCKED_URL`.
+URLs come from users. url-resolver's own requests (redirect lookup, metadata, oEmbed, Facebook embed) only connect to public unicast addresses, on every redirect hop; a URL that points elsewhere returns `NOT_REACHABLE`, like a host that cannot be reached, so that callers cannot tell which hostnames are internal. The log shows the actual reason.
 
 The browser is not covered. With local Chromium, a scraped page can make Chrome request any address reachable from the machine, including through scripts, WebSockets and pop-ups. **In production, use `BROWSER_BACKEND=cloudflare`**, so that the browser runs outside your network. Keep local Chromium for development, on a machine with nothing sensitive reachable.
 

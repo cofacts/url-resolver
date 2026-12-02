@@ -7,12 +7,10 @@ const {
 } = require('../lib/resolveFacebookUrl');
 const { readFacebookEmbed } = require('../lib/facebookEmbed');
 const normalize = require('../lib/normalize');
-const { assertHttpUrl } = require('../lib/safeUrl');
+const { assertHttpUrl, isUrlNotAllowedError } = require('../lib/safeUrl');
 const fetchAndParseMeta = require('../lib/fetchAndParseMeta');
 const { isThreadsUrl } = require('../lib/threadsMetadata');
 const ResolveError = require('../lib/ResolveError');
-// eslint-disable-next-line node/no-unpublished-require
-const { ResolveError: ResolveErrorEnum } = require('../lib/resolve_error_pb');
 const ScrapeResult = require('../lib/ScrapeResult');
 
 const SCRAPE_MAX_CONCURRENCY =
@@ -92,12 +90,7 @@ function resolveUrls(call) {
           fetchResult = await fetchAndParseMeta(targetUrl);
         } catch (e) {
           // A redirect to a non-public address must not be retried in the browser.
-          if (
-            e instanceof ResolveError &&
-            e.returnedError === ResolveErrorEnum.BLOCKED_URL
-          ) {
-            throw e;
-          }
+          if (isUrlNotAllowedError(e)) throw e;
           // Metadata failures leave the target URL available for browser fallback.
           // eslint-disable-next-line no-console
           console.error('[fetchAndParseMeta]', targetUrl, e);

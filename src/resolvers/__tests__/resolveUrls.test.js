@@ -12,7 +12,10 @@ jest.mock('../../lib/unshorten');
 jest.mock('../../lib/normalize');
 jest.mock('../../lib/fetchAndParseMeta');
 jest.mock('../../lib/scrape');
-jest.mock('../../lib/safeUrl', () => ({ assertHttpUrl: jest.fn() }));
+jest.mock('../../lib/safeUrl', () => ({
+  ...jest.requireActual('../../lib/safeUrl'),
+  assertHttpUrl: jest.fn(),
+}));
 
 const ScrapeResult = require('../../lib/ScrapeResult');
 const unshorten = require('../../lib/unshorten');
@@ -56,11 +59,14 @@ describe('resolveUrls', () => {
     scrape.mockClear();
   });
 
-  it('reports BLOCKED_URL for a non-http URL without fetching it', async () => {
-    const { assertHttpUrl } = require('../../lib/safeUrl');
+  it('reports NOT_REACHABLE for a non-http URL without fetching it', async () => {
+    const {
+      assertHttpUrl,
+      toBlockedResolveError,
+    } = require('../../lib/safeUrl');
     normalize.mockImplementation(url => url);
     assertHttpUrl.mockImplementationOnce(() => {
-      throw new ResolveError(ResolveErrorEnum.BLOCKED_URL);
+      throw toBlockedResolveError(new Error('protocol file: is not allowed'));
     });
     const call = {
       request: { urls: ['file:///etc/passwd'] },
@@ -72,16 +78,17 @@ describe('resolveUrls', () => {
     expect(call.write).toHaveBeenCalledWith(
       expect.objectContaining({
         url: 'file:///etc/passwd',
-        error: ResolveErrorEnum.BLOCKED_URL,
+        error: ResolveErrorEnum.NOT_REACHABLE,
       })
     );
   });
 
   it('does not fall back to the browser when metadata fetching is blocked', async () => {
+    const { toBlockedResolveError } = require('../../lib/safeUrl');
     normalize.mockImplementation(url => url);
     unshorten.mockImplementation(async url => ({ url, status: 200 }));
     fetchAndParseMeta.mockRejectedValueOnce(
-      new ResolveError(ResolveErrorEnum.BLOCKED_URL)
+      toBlockedResolveError(new Error('resolves to non-public address'))
     );
     const call = {
       request: { urls: ['https://redirects-to-internal.test/'] },
@@ -91,7 +98,7 @@ describe('resolveUrls', () => {
     await resolveUrls(call);
     expect(scrape).not.toHaveBeenCalled();
     expect(call.write).toHaveBeenCalledWith(
-      expect.objectContaining({ error: ResolveErrorEnum.BLOCKED_URL })
+      expect.objectContaining({ error: ResolveErrorEnum.NOT_REACHABLE })
     );
   });
 

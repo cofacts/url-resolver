@@ -16,7 +16,7 @@ describe('parseMeta', () => {
     expect(unfurl).toHaveBeenCalledTimes(1);
   });
 
-  it('reports BLOCKED_URL when a fetch is refused for its destination', async () => {
+  it('reports NOT_REACHABLE when a fetch is refused for its destination', async () => {
     const { UrlNotAllowedError } = require('../safeUrl');
     const {
       ResolveError: ResolveErrorEnum,
@@ -29,7 +29,8 @@ describe('parseMeta', () => {
       })
     );
     await expect(parseMeta('https://example.test/')).rejects.toMatchObject({
-      returnedError: ResolveErrorEnum.BLOCKED_URL,
+      returnedError: ResolveErrorEnum.NOT_REACHABLE,
+      code: 'ERR_URL_NOT_ALLOWED',
     });
   });
 

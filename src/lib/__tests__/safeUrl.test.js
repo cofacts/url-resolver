@@ -23,7 +23,10 @@ describe('assertHttpUrl', () => {
     'blocks %s',
     url => {
       expect(() => assertHttpUrl(url)).toThrow(
-        expect.objectContaining({ returnedError: ResolveErrorEnum.BLOCKED_URL })
+        expect.objectContaining({
+          returnedError: ResolveErrorEnum.NOT_REACHABLE,
+          code: 'ERR_URL_NOT_ALLOWED',
+        })
       );
     }
   );
