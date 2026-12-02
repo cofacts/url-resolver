@@ -6,7 +6,8 @@
  * request-filtering-agent. They check the resolved address when connecting and connect
  * to that same address, so DNS rebinding cannot swap it, and they apply to every
  * redirect hop. `installGlobalAgents()` also makes them the default agents, which
- * covers requests we cannot pass an agent to.
+ * covers requests we cannot pass an agent to. Our own requests still pass `safeAgent`
+ * explicitly, so they are checked even where the default agents are not installed.
  *
  * Puppeteer is not covered: with BROWSER_BACKEND=local, Chrome makes its own requests
  * from this machine. Use BROWSER_BACKEND=cloudflare in production; see README.
@@ -88,6 +89,8 @@ const DEFAULT_AGENT_OPTIONS = {
   filter: allowOnlyPublicAddress,
   // Same as Node's default agents, which installGlobalAgents() replaces
   keepAlive: true,
+  scheduling: 'lifo',
+  timeout: 5000,
 };
 
 /**

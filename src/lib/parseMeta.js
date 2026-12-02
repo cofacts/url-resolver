@@ -13,12 +13,26 @@ const { ResolveError: ResolveErrorEnum } = require('./resolve_error_pb');
  *   plain <title> / <meta name="description"> fallbacks.
  * @returns {Promise<ScrapeResult>}
  */
+async function unfurlPage(url, opts) {
+  try {
+    return await unfurl(url, opts);
+  } catch (e) {
+    if (!isUrlNotAllowedError(e)) throw e;
+    // Sites behind a reverse proxy may declare an oEmbed URL on an internal address.
+    // Read the page without oEmbed; if the page itself is blocked, this fails again.
+    return unfurl(url, { ...opts, oembed: false });
+  }
+}
+
 async function parseMeta(url, fetchOverride, { structuredOnly = false } = {}) {
   let result;
   try {
-    result = await unfurl(url, fetchOverride ? { fetch: fetchOverride } : {});
+    result = await unfurlPage(
+      url,
+      fetchOverride ? { fetch: fetchOverride } : {}
+    );
   } catch (e) {
-    // The page, a redirect, or its oEmbed URL points to a non-public address
+    // The page or a redirect points to a non-public address
     if (isUrlNotAllowedError(e)) throw toBlockedResolveError(e);
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_UNFURL_ERROR, e);
   }

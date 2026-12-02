@@ -65,7 +65,8 @@ async function resolveTargetUrl(url) {
   } catch (e) {
     // Preserve the existing retry policy for explicitly supplied Facebook URLs.
     // For other inputs, a failed redirect lookup cannot establish a FB target.
-    if (!isFacebookUrl(url)) throw e;
+    // A blocked redirect (e.g. from an l.facebook.com link) is never retried.
+    if (isUrlNotAllowedError(e) || !isFacebookUrl(url)) throw e;
     targetUrl = url;
   }
   if (isFacebookUrl(targetUrl)) return resolveFacebookUrl(targetUrl, url);
@@ -84,6 +85,8 @@ function resolveUrls(call) {
         fetchResult = new ScrapeResult({ canonical: normalized });
 
         const targetUrl = await resolveTargetUrl(normalized);
+        // Redirects may lead to other protocols, e.g. file:
+        assertHttpUrl(targetUrl);
         fetchResult = new ScrapeResult({ canonical: targetUrl });
 
         try {
