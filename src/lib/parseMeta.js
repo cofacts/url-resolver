@@ -1,6 +1,7 @@
 const { unfurl } = require('unfurl.js');
 const ScrapeResult = require('./ScrapeResult');
 const ResolveError = require('./ResolveError');
+const { isUrlNotAllowedError, toBlockedResolveError } = require('./safeUrl');
 // eslint-disable-next-line node/no-unpublished-require
 const { ResolveError: ResolveErrorEnum } = require('./resolve_error_pb');
 
@@ -17,6 +18,8 @@ async function parseMeta(url, fetchOverride, { structuredOnly = false } = {}) {
   try {
     result = await unfurl(url, fetchOverride ? { fetch: fetchOverride } : {});
   } catch (e) {
+    // The page, a redirect, or its oEmbed URL points to a non-public address
+    if (isUrlNotAllowedError(e)) throw toBlockedResolveError(e);
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_UNFURL_ERROR, e);
   }
 

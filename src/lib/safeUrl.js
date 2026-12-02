@@ -1,25 +1,20 @@
 /**
- * Keeps url-resolver from fetching internal destinations (SSRF).
+ * Keeps url-resolver's own requests from reaching internal destinations (SSRF).
  *
- * URLs come from users, so every request url-resolver makes must only reach public
- * unicast addresses. There are two kinds of requests:
+ * URLs come from users, so node-fetch requests (unshorten, cofactsBotFetch,
+ * facebookEmbed, and unfurl.js's own oEmbed fetch) use agents from
+ * request-filtering-agent. They check the resolved address when connecting and connect
+ * to that same address, so DNS rebinding cannot swap it, and they apply to every
+ * redirect hop. `installGlobalAgents()` also makes them the default agents, which
+ * covers requests we cannot pass an agent to.
  *
- * - node-fetch (unshorten, cofactsBotFetch, facebookEmbed, and unfurl.js's own oEmbed
- *   fetch): use the agents from request-filtering-agent. They check the resolved
- *   address when connecting and connect to that same address, so DNS rebinding cannot
- *   swap it, and they apply to every redirect hop. `installGlobalAgents()` also makes
- *   them the default agents, which covers requests we cannot pass an agent to.
- * - Puppeteer (local backend): Chrome resolves hostnames itself, so each request is
- *   checked with `assertPublicDestination()` in request interception. This cannot
- *   pin the address Chrome connects to.
+ * Puppeteer is not covered: with BROWSER_BACKEND=local, Chrome makes its own requests
+ * from this machine. Use BROWSER_BACKEND=cloudflare in production; see README.
  *
  * Ref: https://github.com/cofacts/url-resolver/issues/76
  */
-const dns = require('dns');
 const http = require('http');
 const https = require('https');
-const net = require('net');
-const ipaddr = require('ipaddr.js');
 const {
   RequestFilteringHttpAgent,
   RequestFilteringHttpsAgent,
@@ -27,20 +22,6 @@ const {
 const ResolveError = require('./ResolveError');
 // eslint-disable-next-line node/no-unpublished-require
 const { ResolveError: ResolveErrorEnum } = require('./resolve_error_pb');
-
-const ALLOWED_PROTOCOLS = new Set(['http:', 'https:']);
-
-/**
- * Hostnames rejected before any lookup. The address checks are what actually protect
- * us; this only rejects well-known internal names early.
- */
-const BLOCKED_HOSTNAME_PATTERNS = [
-  /^localhost$/,
-  /\.localhost$/,
-  /^metadata$/,
-  /\.internal$/,
-  /\.local$/,
-];
 
 const URL_NOT_ALLOWED = 'ERR_URL_NOT_ALLOWED';
 
@@ -68,95 +49,17 @@ function toBlockedResolveError(e) {
   return new ResolveError(ResolveErrorEnum.BLOCKED_URL, e);
 }
 
-// The same rules as request-filtering-agent, which classifies addresses with ipaddr.js:
-// - "unicast" is the only public range.
-// - ipaddr.js calls any IPv6 address outside its special ranges "unicast", but only
-//   2000::/3 is allocated as global unicast.
-// - ipaddr.js reads "::a.b.c.d" as IPv4-mapped (::ffff:a.b.c.d), while the OS reads it
-//   as IPv4-compatible (::/96), so rewrite it to a notation both read the same way.
-const IPV6_GLOBAL_UNICAST = ipaddr.parseCIDR('2000::/3');
-const IPV4_COMPATIBLE_DOTTED = /^::(?=\d+\.\d+\.\d+\.\d+$)/;
-
 /**
- * @param {string} address - an IP address
- * @returns {boolean} true only if `address` is a public unicast address
- */
-function isPublicAddress(address) {
-  if (!net.isIP(address)) return false;
-  const parsed = ipaddr.process(
-    address.replace(IPV4_COMPATIBLE_DOTTED, '0:0:0:0:0:0:')
-  );
-  if (parsed.range() !== 'unicast') return false;
-  return parsed.kind() === 'ipv4' || parsed.match(IPV6_GLOBAL_UNICAST);
-}
-
-function bareHostname(url) {
-  return url.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-}
-
-/**
- * Checks what can be checked on the URL alone: syntax, protocol, hostname and
- * literal IP addresses.
+ * Only http(s) URLs are fetched; the agents check where they point.
  *
  * @param {string} url
- * @returns {URL}
- * @throws {ResolveError} BLOCKED_URL, or INVALID_URL if `url` cannot be parsed
+ * @throws {ResolveError} BLOCKED_URL for other protocols, e.g. file:
  */
-function assertPublicUrl(url) {
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch (e) {
-    throw new ResolveError(ResolveErrorEnum.INVALID_URL, e);
-  }
-
-  const hostname = bareHostname(parsed);
-  let reason;
-  if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) {
-    reason = `protocol ${parsed.protocol} is not allowed`;
-  } else if (BLOCKED_HOSTNAME_PATTERNS.some(re => re.test(hostname))) {
-    reason = `${hostname} is an internal host`;
-  } else if (net.isIP(hostname) && !isPublicAddress(hostname)) {
-    reason = `${hostname} is not a public address`;
-  }
-  if (reason) throw toBlockedResolveError(new UrlNotAllowedError(reason));
-  return parsed;
-}
-
-/**
- * Checks the URL, and the addresses its hostname resolves to now.
- *
- * @param {string} url
- * @param {object} [options]
- * @param {Map<string, Promise>} [options.cache] - lookups to reuse, e.g. within a page
- * @param {Function} [options.lookup] - defaults to dns.promises.lookup
- * @throws {ResolveError} BLOCKED_URL, INVALID_URL, or NAME_NOT_RESOLVED
- */
-async function assertPublicDestination(
-  url,
-  { cache, lookup = (...args) => dns.promises.lookup(...args) } = {}
-) {
-  const hostname = bareHostname(assertPublicUrl(url));
-  if (net.isIP(hostname)) return;
-
-  let addressesPromise = cache && cache.get(hostname);
-  if (!addressesPromise) {
-    addressesPromise = lookup(hostname, { all: true });
-    if (cache) cache.set(hostname, addressesPromise);
-  }
-
-  let addresses;
-  try {
-    addresses = await addressesPromise;
-  } catch (e) {
-    throw new ResolveError(ResolveErrorEnum.NAME_NOT_RESOLVED, e);
-  }
-  const blocked = addresses.find(({ address }) => !isPublicAddress(address));
-  if (blocked) {
+function assertHttpUrl(url) {
+  const { protocol } = new URL(url);
+  if (protocol !== 'http:' && protocol !== 'https:') {
     throw toBlockedResolveError(
-      new UrlNotAllowedError(
-        `${hostname} resolves to non-public address ${blocked.address}`
-      )
+      new UrlNotAllowedError(`protocol ${protocol} is not allowed`)
     );
   }
 }
@@ -177,6 +80,8 @@ const DEFAULT_AGENT_OPTIONS = {
   allowPrivateIPAddress: true,
   allowMetaIPAddress: true,
   filter: allowOnlyPublicAddress,
+  // Same as Node's default agents, which installGlobalAgents() replaces
+  keepAlive: true,
 };
 
 /**
@@ -213,9 +118,7 @@ module.exports = {
   safeAgent: defaultAgents.agent,
   createSafeAgents,
   installGlobalAgents,
-  isPublicAddress,
-  assertPublicUrl,
-  assertPublicDestination,
+  assertHttpUrl,
   isUrlNotAllowedError,
   toBlockedResolveError,
   UrlNotAllowedError,

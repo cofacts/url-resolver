@@ -92,6 +92,12 @@ See https://developers.cloudflare.com/browser-run/pricing/ for current rates.
 
 Local Chromium remains the default and works as a fallback — the Docker image still bundles it, so unsetting `BROWSER_BACKEND` rolls back instantly without redeploy.
 
+## Internal destinations (SSRF)
+
+URLs come from users. url-resolver's own requests (redirect lookup, metadata, oEmbed, Facebook embed) only connect to public unicast addresses, on every redirect hop; a URL that points elsewhere returns `BLOCKED_URL`.
+
+The browser is not covered. With local Chromium, a scraped page can make Chrome request any address reachable from the machine, including through scripts, WebSockets and pop-ups. **In production, use `BROWSER_BACKEND=cloudflare`**, so that the browser runs outside your network. Keep local Chromium for development, on a machine with nothing sensitive reachable.
+
 ## Build
 
 Directly use docker to build image.

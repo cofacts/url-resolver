@@ -6,7 +6,6 @@ const launchOrConnect = require('./launchOrConnect');
 const ResolveError = require('./ResolveError');
 const ScrapeResult = require('./ScrapeResult');
 const rollbar = require('./rollbar');
-const { assertPublicDestination } = require('./safeUrl');
 
 // eslint-disable-next-line node/no-unpublished-require
 const { ResolveError: ResolveErrorEnum } = require('./resolve_error_pb');
@@ -142,47 +141,13 @@ async function scrape(url) {
   }
 }
 
-// Schemes the page may load without a network request
-const LOCAL_SCHEMES = new Set(['data:', 'blob:', 'about:']);
-
-/**
- * @param {string} requestUrl
- * @param {Map<string, Promise>} lookupCache - DNS lookups shared within a page
- * @returns {Promise<boolean>} whether the page may request `requestUrl`
- */
-async function isAllowedRequest(requestUrl, lookupCache) {
-  try {
-    if (LOCAL_SCHEMES.has(new URL(requestUrl).protocol)) return true;
-    await assertPublicDestination(requestUrl, { cache: lookupCache });
-    return true;
-  } catch (e) {
-    // eslint-disable-next-line no-console
-    console.info('[scrape] Blocked request', requestUrl, e.message);
-    return false;
-  }
-}
-
 async function scrapePage(url, page) {
-  // Checked on both backends, so a blocked URL fails the same way on both.
-  await assertPublicDestination(url);
-
-  // With the local backend, Chrome runs on our network, so check every request the
-  // page makes: navigations, redirects and subresources. Chrome resolves hostnames
-  // itself, so this cannot stop DNS rebinding between our lookup and Chrome's.
-  // With Cloudflare, requests leave from Cloudflare's network instead.
-  const checkDestinations = !isCloudflare;
-  if (SCRAPE_BLOCK_RESOURCES.length > 0 || checkDestinations) {
-    const lookupCache = new Map();
+  if (SCRAPE_BLOCK_RESOURCES.length > 0) {
     await page.setRequestInterception(true);
-    page.on('request', async req => {
+    page.on('request', req => {
       // abort()/continue() reject if the page closes mid-flight; swallow.
       if (SCRAPE_BLOCK_RESOURCES.includes(req.resourceType())) {
         req.abort().catch(() => {});
-      } else if (
-        checkDestinations &&
-        !(await isAllowedRequest(req.url(), lookupCache))
-      ) {
-        req.abort('blockedbyclient').catch(() => {});
       } else {
         req.continue().catch(() => {});
       }
@@ -216,10 +181,6 @@ async function scrapePage(url, page) {
 
       case errorStr.startsWith('Error: net::ERR_NAME_NOT_RESOLVED'):
         throw new ResolveError(ResolveErrorEnum.NAME_NOT_RESOLVED, e);
-
-      case errorStr.startsWith('Error: net::ERR_BLOCKED_BY_CLIENT'):
-        // The page or one of its redirects points to a non-public address
-        throw new ResolveError(ResolveErrorEnum.BLOCKED_URL, e);
 
       case errorStr.startsWith('Error: net::ERR_ABORTED'):
         // See: https://github.com/GoogleChrome/puppeteer/issues/2794#issuecomment-400512765

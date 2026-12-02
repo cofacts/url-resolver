@@ -16,6 +16,23 @@ describe('parseMeta', () => {
     expect(unfurl).toHaveBeenCalledTimes(1);
   });
 
+  it('reports BLOCKED_URL when a fetch is refused for its destination', async () => {
+    const { UrlNotAllowedError } = require('../safeUrl');
+    const {
+      ResolveError: ResolveErrorEnum,
+      // eslint-disable-next-line node/no-unpublished-require
+    } = require('../resolve_error_pb');
+    // e.g. node-fetch's FetchError, which copies `code` from the agent's error
+    unfurl.mockRejectedValueOnce(
+      Object.assign(new Error('request failed'), {
+        code: new UrlNotAllowedError('').code,
+      })
+    );
+    await expect(parseMeta('https://example.test/')).rejects.toMatchObject({
+      returnedError: ResolveErrorEnum.BLOCKED_URL,
+    });
+  });
+
   it('parses metadata', async () => {
     unfurl.mockImplementation(url => Promise.resolve(META_MAP[url]));
 
