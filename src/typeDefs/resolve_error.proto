@@ -14,4 +14,5 @@ enum ResolveError {
   // with browser scraping, returning its result/error instead of this value.
   // Still used internally by parseMeta; retain number 7 for wire compatibility.
   UNKNOWN_UNFURL_ERROR = 7;
+  BLOCKED_URL = 8; // The URL or a redirect points to a non-public address
 }

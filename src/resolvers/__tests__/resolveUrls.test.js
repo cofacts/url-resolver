@@ -12,6 +12,7 @@ jest.mock('../../lib/unshorten');
 jest.mock('../../lib/normalize');
 jest.mock('../../lib/fetchAndParseMeta');
 jest.mock('../../lib/scrape');
+jest.mock('../../lib/safeUrl', () => ({ assertPublicUrl: jest.fn() }));
 
 const ScrapeResult = require('../../lib/ScrapeResult');
 const unshorten = require('../../lib/unshorten');
@@ -53,6 +54,27 @@ describe('resolveUrls', () => {
     unshorten.mockClear();
     fetchAndParseMeta.mockClear();
     scrape.mockClear();
+  });
+
+  it('reports BLOCKED_URL for a non-public URL without fetching it', async () => {
+    const { assertPublicUrl } = require('../../lib/safeUrl');
+    normalize.mockImplementation(url => url);
+    assertPublicUrl.mockImplementationOnce(() => {
+      throw new ResolveError(ResolveErrorEnum.BLOCKED_URL);
+    });
+    const call = {
+      request: { urls: ['http://169.254.169.254/'] },
+      write: jest.fn(),
+      end: jest.fn(),
+    };
+    await resolveUrls(call);
+    expect(unshorten).not.toHaveBeenCalled();
+    expect(call.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'http://169.254.169.254/',
+        error: ResolveErrorEnum.BLOCKED_URL,
+      })
+    );
   });
 
   it('should resolve multiple valid urls', done => {

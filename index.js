@@ -1,5 +1,9 @@
 require('dotenv').config();
 
+// Before anything else makes requests: every request without its own agent must only
+// reach public addresses. See src/lib/safeUrl.js.
+require('./src/lib/safeUrl').installGlobalAgents();
+
 const grpc = require('@grpc/grpc-js');
 const protoLoader = require('@grpc/proto-loader');
 const { resolveUrls } = require('./src/resolvers/resolveUrls');

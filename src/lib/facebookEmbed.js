@@ -1,4 +1,5 @@
 const fetch = require('node-fetch');
+const { safeAgent } = require('./safeUrl');
 const { AbortController } = global;
 
 const FETCH_TIMEOUT = 5000; // ms
@@ -52,6 +53,7 @@ async function fetchEmbedHtml(target) {
         Accept: 'text/html,application/xhtml+xml',
       },
       redirect: 'follow',
+      agent: safeAgent,
     });
   } catch (e) {
     controller.abort();

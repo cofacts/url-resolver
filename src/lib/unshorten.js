@@ -1,6 +1,11 @@
 const fetch = require('node-fetch');
 const { AbortController } = global;
 const ResolveError = require('./ResolveError');
+const {
+  safeAgent,
+  isUrlNotAllowedError,
+  toBlockedResolveError,
+} = require('./safeUrl');
 // eslint-disable-next-line node/no-unpublished-require
 const { ResolveError: ResolveErrorEnum } = require('./resolve_error_pb');
 
@@ -15,6 +20,7 @@ const {
 const FETCH_OPTS = {
   redirect: 'manual',
   timeout: TIMEOUT,
+  agent: safeAgent,
   headers: { 'User-Agent': USER_AGENT },
 };
 
@@ -81,6 +87,8 @@ async function unshorten(url) {
       // downloading potentially large files in the background.
       if (res.body) res.body.destroy();
     } catch (e) {
+      // A hop to a non-public address must not be handed on to other fetchers.
+      if (isUrlNotAllowedError(e)) throw toBlockedResolveError(e);
       const mapped = mapFetchError(e);
       // Some sites no longer listen on port 80; browsers upgrade such links to
       // https, so retry the same hop over https once.

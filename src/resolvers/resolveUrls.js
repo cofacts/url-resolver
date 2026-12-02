@@ -7,6 +7,7 @@ const {
 } = require('../lib/resolveFacebookUrl');
 const { readFacebookEmbed } = require('../lib/facebookEmbed');
 const normalize = require('../lib/normalize');
+const { assertPublicUrl } = require('../lib/safeUrl');
 const fetchAndParseMeta = require('../lib/fetchAndParseMeta');
 const { isThreadsUrl } = require('../lib/threadsMetadata');
 const ResolveError = require('../lib/ResolveError');
@@ -79,6 +80,7 @@ function resolveUrls(call) {
       try {
         // Resolve the target URL before selecting a metadata extractor.
         const normalized = normalize(url);
+        assertPublicUrl(normalized);
         fetchResult = new ScrapeResult({ canonical: normalized });
 
         const targetUrl = await resolveTargetUrl(normalized);

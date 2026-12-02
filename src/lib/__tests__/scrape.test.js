@@ -9,6 +9,12 @@ jest.mock(
 jest.mock('puppeteer-core', () => ({ connect: jest.fn() }), { virtual: true });
 jest.mock('../launchOrConnect', () => jest.fn());
 jest.mock('../rollbar', () => ({ warn: jest.fn(), error: jest.fn() }));
+jest.mock('../safeUrl', () => ({ assertPublicDestination: jest.fn() }));
+
+const {
+  ResolveError: ResolveErrorEnum,
+  // eslint-disable-next-line node/no-unpublished-require
+} = require('../resolve_error_pb');
 
 describe('scrape request interception', () => {
   const ORIGINAL_ENV = process.env;
@@ -75,27 +81,29 @@ describe('scrape request interception', () => {
     expect(mockPage.setRequestInterception).toHaveBeenCalledWith(true);
     expect(requestHandler).toBeDefined();
 
-    ['image', 'media', 'font'].forEach(type => {
+    for (const type of ['image', 'media', 'font']) {
       const req = {
         resourceType: () => type,
+        url: () => 'https://example.test/sub',
         abort: jest.fn().mockResolvedValue(),
         continue: jest.fn().mockResolvedValue(),
       };
-      requestHandler(req);
+      await requestHandler(req);
       expect(req.abort).toHaveBeenCalledTimes(1);
       expect(req.continue).not.toHaveBeenCalled();
-    });
+    }
 
-    ['document', 'stylesheet', 'script', 'xhr', 'fetch'].forEach(type => {
+    for (const type of ['document', 'stylesheet', 'script', 'xhr', 'fetch']) {
       const req = {
         resourceType: () => type,
+        url: () => 'https://example.test/sub',
         abort: jest.fn().mockResolvedValue(),
         continue: jest.fn().mockResolvedValue(),
       };
-      requestHandler(req);
+      await requestHandler(req);
       expect(req.continue).toHaveBeenCalledTimes(1);
       expect(req.abort).not.toHaveBeenCalled();
-    });
+    }
   });
 
   it('honors SCRAPE_BLOCK_RESOURCES override', async () => {
@@ -107,23 +115,28 @@ describe('scrape request interception', () => {
 
     const reqImage = {
       resourceType: () => 'image',
+      url: () => 'https://example.test/a.jpg',
       abort: jest.fn().mockResolvedValue(),
       continue: jest.fn().mockResolvedValue(),
     };
-    requestHandler(reqImage);
+    await requestHandler(reqImage);
     expect(reqImage.continue).toHaveBeenCalled();
 
     const reqScript = {
       resourceType: () => 'script',
+      url: () => 'https://example.test/a.js',
       abort: jest.fn().mockResolvedValue(),
       continue: jest.fn().mockResolvedValue(),
     };
-    requestHandler(reqScript);
+    await requestHandler(reqScript);
     expect(reqScript.abort).toHaveBeenCalled();
   });
 
-  it('skips interception when SCRAPE_BLOCK_RESOURCES is empty', async () => {
+  it('skips interception when SCRAPE_BLOCK_RESOURCES is empty on cloudflare', async () => {
     process.env.SCRAPE_BLOCK_RESOURCES = '';
+    process.env.BROWSER_BACKEND = 'cloudflare';
+    process.env.CLOUDFLARE_ACCOUNT_ID = 'acc';
+    process.env.CLOUDFLARE_API_TOKEN = 'tok';
     const scrape = require('../scrape');
     await scrape('https://example.test/');
 
@@ -137,19 +150,77 @@ describe('scrape request interception', () => {
 
     const rejectedAbort = {
       resourceType: () => 'image',
+      url: () => 'https://example.test/a.jpg',
       abort: jest.fn().mockRejectedValue(new Error('Target closed')),
       continue: jest.fn().mockResolvedValue(),
     };
     const rejectedContinue = {
       resourceType: () => 'document',
+      url: () => 'https://example.test/',
       abort: jest.fn().mockResolvedValue(),
       continue: jest.fn().mockRejectedValue(new Error('Target closed')),
     };
 
-    expect(() => requestHandler(rejectedAbort)).not.toThrow();
-    expect(() => requestHandler(rejectedContinue)).not.toThrow();
+    await expect(requestHandler(rejectedAbort)).resolves.toBeUndefined();
+    await expect(requestHandler(rejectedContinue)).resolves.toBeUndefined();
 
     await new Promise(r => setImmediate(r));
+  });
+
+  it('checks every request destination on the local backend', async () => {
+    process.env.SCRAPE_BLOCK_RESOURCES = '';
+    const { assertPublicDestination } = require('../safeUrl');
+    const scrape = require('../scrape');
+    await scrape('https://example.test/');
+
+    expect(assertPublicDestination).toHaveBeenCalledWith(
+      'https://example.test/'
+    );
+    expect(mockPage.setRequestInterception).toHaveBeenCalledWith(true);
+
+    assertPublicDestination.mockRejectedValueOnce(new Error('non-public'));
+    const blocked = {
+      resourceType: () => 'document',
+      url: () => 'http://internal.test/',
+      abort: jest.fn().mockResolvedValue(),
+      continue: jest.fn().mockResolvedValue(),
+    };
+    await requestHandler(blocked);
+    expect(blocked.abort).toHaveBeenCalledWith('blockedbyclient');
+    expect(blocked.continue).not.toHaveBeenCalled();
+
+    const local = {
+      resourceType: () => 'image',
+      url: () => 'data:image/png;base64,AAAA',
+      abort: jest.fn().mockResolvedValue(),
+      continue: jest.fn().mockResolvedValue(),
+    };
+    await requestHandler(local);
+    expect(local.continue).toHaveBeenCalled();
+  });
+
+  it('does not open the page when the URL is blocked', async () => {
+    const { assertPublicDestination } = require('../safeUrl');
+    const ResolveError = require('../ResolveError');
+    assertPublicDestination.mockRejectedValueOnce(
+      new ResolveError(ResolveErrorEnum.BLOCKED_URL)
+    );
+    const scrape = require('../scrape');
+    await expect(scrape('http://internal.test/')).rejects.toMatchObject({
+      returnedError: ResolveErrorEnum.BLOCKED_URL,
+    });
+    expect(mockPage.goto).not.toHaveBeenCalled();
+    expect(mockPage.close).toHaveBeenCalled();
+  });
+
+  it('reports BLOCKED_URL when a navigation is blocked by the destination check', async () => {
+    mockPage.goto.mockRejectedValueOnce(
+      new Error('net::ERR_BLOCKED_BY_CLIENT at http://example.test/')
+    );
+    const scrape = require('../scrape');
+    await expect(scrape('http://example.test/')).rejects.toMatchObject({
+      returnedError: ResolveErrorEnum.BLOCKED_URL,
+    });
   });
 
   it('sets a desktop Chrome UA with the Headless token stripped', async () => {
