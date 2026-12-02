@@ -1,4 +1,5 @@
 const fetch = require('node-fetch');
+const { safeAgent } = require('./safeUrl');
 
 const FETCH_TIMEOUT = 5000; // ms
 const MAX_BODY_BYTES = 5 * 1024 * 1024; // 5 MiB cap on HTML body
@@ -24,6 +25,7 @@ async function cofactsBotFetch(url) {
       Accept: 'text/html,application/xhtml+xml',
     },
     redirect: 'follow',
+    agent: safeAgent,
   });
   return {
     url: res.url || url,
