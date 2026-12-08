@@ -44,8 +44,13 @@ function isUrlNotAllowedError(e) {
 
 /**
  * Callers get NOT_REACHABLE, the same as for a host that cannot be reached, so that
- * they cannot tell which hostnames point to internal addresses. The log still shows
- * the reason, and isUrlNotAllowedError() still recognizes the returned error.
+ * they cannot tell a blocked internal address from a public host that is down. The log
+ * still shows the reason, and isUrlNotAllowedError() still recognizes the returned error.
+ *
+ * Limit: a name that does not resolve still ends in NAME_NOT_RESOLVED, so callers can
+ * tell whether a name exists in our DNS (e.g. a docker compose service name). Those
+ * names are already public in cofacts/rumors-deploy, and mapping ENOTFOUND to
+ * NOT_REACHABLE would give every mistyped domain the wrong error.
  *
  * @param {Error} e
  * @returns {ResolveError}
