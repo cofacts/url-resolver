@@ -15,6 +15,7 @@
   "dependencies": {
     "@grpc/grpc-js": "^1.14.0",
     "@grpc/proto-loader": "^0.7.0",
+    "@mozilla/readability": "^0.6.0",
     "dotenv": "^6.0.0",
     "google-protobuf": "^3.9.1",
     "node-fetch": "^2.2.0",
@@ -44,7 +45,6 @@
     "coveragePathIgnorePatterns": [
       "/node_modules/",
       "/__fixtures__/",
-      "/src/vendor/",
       "_pb\\.js$"
     ],
     "moduleNameMapper": {

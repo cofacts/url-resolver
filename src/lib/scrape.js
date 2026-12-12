@@ -1,10 +1,12 @@
 /* eslint-env browser */
-const path = require('path');
 const fs = require('fs');
 const { TimeoutError } = require('puppeteer');
 const launchOrConnect = require('./launchOrConnect');
 const ResolveError = require('./ResolveError');
+const extractArticle = require('./extractArticle');
 const ScrapeResult = require('./ScrapeResult');
+const { isYouTubeUrl, getVideoId } = require('./youtube');
+const { readYouTubeDescription } = require('./youtubeWatchPage');
 const rollbar = require('./rollbar');
 
 // eslint-disable-next-line node/no-unpublished-require
@@ -12,6 +14,7 @@ const { ResolveError: ResolveErrorEnum } = require('./resolve_error_pb');
 
 const FETCHING_TIMEOUT = 5000;
 const PROCESSING_TIMEOUT = 1000;
+const ACCEPT_LANGUAGE = 'zh-TW,zh;q=0.9';
 
 const SCRAPE_BLOCK_RESOURCES = (process.env.SCRAPE_BLOCK_RESOURCES === undefined
   ? 'image,media,font'
@@ -99,8 +102,9 @@ function getBrowser() {
 // session is billed and auto-closes on idle.
 if (!isCloudflare) launchBrowser();
 
+// Evaluated inside the page, so the source is read rather than required.
 const readabilityJsStr = fs.readFileSync(
-  path.join(__dirname, '../vendor/Readability.js'),
+  require.resolve('@mozilla/readability/Readability.js'),
   { encoding: 'utf-8' }
 );
 
@@ -133,6 +137,15 @@ async function scrape(url) {
   const page = await browser.newPage();
   try {
     await page.setUserAgent(userAgent);
+    // A Trusted Types CSP (e.g. YouTube) rejects the string HTML that
+    // setContent() and Readability assign, leaving only the JS-disabled DOM.
+    await page.setBypassCSP(true);
+    // Chromium asks for en-US by default, and sites that localize by
+    // Accept-Language then serve English: YouTube translates titles and
+    // descriptions of zh-Hant videos into English. With zh-TW, Taiwanese
+    // content stays as written; YouTube still converts zh-CN videos to
+    // Traditional Chinese.
+    await page.setExtraHTTPHeaders({ 'Accept-Language': ACCEPT_LANGUAGE });
     return await scrapePage(url, page);
   } finally {
     // Cleanup must cover setup failures too, without masking the scrape error
@@ -342,7 +355,11 @@ async function scrapePage(url, page) {
       );
       if (ogImageMeta) return ogImageMeta.content;
 
-      const contentImgs = Array.from(document.querySelectorAll('img'));
+      // An <img> without src (lazy-loaded, e.g. YouTube) would resolve to the
+      // page URL itself.
+      const contentImgs = Array.from(
+        document.querySelectorAll('img')
+      ).filter(img => img.getAttribute('src'));
       if (contentImgs.length === 0) return '';
 
       const largestImg = contentImgs.slice(1).reduce((largestImage, img) => {
@@ -365,12 +382,16 @@ async function scrapePage(url, page) {
   // https://github.com/mozilla/readability#usage
   let resultArticle;
   try {
-    resultArticle = await page.evaluate(readabilityJsStr => {
-      /* eslint-disable no-eval, no-undef */
-      eval(readabilityJsStr);
-      return new Readability(document).parse();
-      /* eslint-enable no-eval, no-undef */
-    }, readabilityJsStr);
+    resultArticle = await page.evaluate(
+      (readabilityJsStr, extractArticleStr) => {
+        /* eslint-disable no-eval, no-undef */
+        eval(readabilityJsStr);
+        return eval(`(${extractArticleStr})`)(document, Readability);
+        /* eslint-enable no-eval, no-undef */
+      },
+      readabilityJsStr,
+      extractArticle.toString()
+    );
   } catch (e) {
     rollbar.error(e, '[scrape] executor error', { url });
   }
@@ -409,10 +430,20 @@ async function scrapePage(url, page) {
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
   }
 
+  // Only a video page has a description, matched to its video ID.
+  // music.youtube.com tracks are rewritten to www.youtube.com by normalize().
+  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
+  const youtubeDescription = videoId
+    ? readYouTubeDescription(html, videoId)
+    : null;
+
   return new ScrapeResult({
     canonical,
     title: resultArticle.title,
-    summary: resultArticle.textContent ? resultArticle.textContent.trim() : '',
+    summary:
+      youtubeDescription !== null
+        ? youtubeDescription.trim()
+        : (resultArticle.textContent || '').trim(),
     topImageUrl,
     html,
     status: response ? response.status() : 0, // when timeout, response would be undefined
