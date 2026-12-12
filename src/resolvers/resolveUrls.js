@@ -7,6 +7,7 @@ const {
 } = require('../lib/resolveFacebookUrl');
 const { readFacebookEmbed } = require('../lib/facebookEmbed');
 const normalize = require('../lib/normalize');
+const { assertHttpUrl, isUrlNotAllowedError } = require('../lib/safeUrl');
 const fetchAndParseMeta = require('../lib/fetchAndParseMeta');
 const { isThreadsUrl } = require('../lib/threadsMetadata');
 const ResolveError = require('../lib/ResolveError');
@@ -64,7 +65,8 @@ async function resolveTargetUrl(url) {
   } catch (e) {
     // Preserve the existing retry policy for explicitly supplied Facebook URLs.
     // For other inputs, a failed redirect lookup cannot establish a FB target.
-    if (!isFacebookUrl(url)) throw e;
+    // A blocked redirect (e.g. from an l.facebook.com link) is never retried.
+    if (isUrlNotAllowedError(e) || !isFacebookUrl(url)) throw e;
     targetUrl = url;
   }
   if (isFacebookUrl(targetUrl)) return resolveFacebookUrl(targetUrl, url);
@@ -79,14 +81,19 @@ function resolveUrls(call) {
       try {
         // Resolve the target URL before selecting a metadata extractor.
         const normalized = normalize(url);
+        assertHttpUrl(normalized);
         fetchResult = new ScrapeResult({ canonical: normalized });
 
         const targetUrl = await resolveTargetUrl(normalized);
+        // Redirects may lead to other protocols, e.g. file:
+        assertHttpUrl(targetUrl);
         fetchResult = new ScrapeResult({ canonical: targetUrl });
 
         try {
           fetchResult = await fetchAndParseMeta(targetUrl);
         } catch (e) {
+          // A redirect to a non-public address must not be retried in the browser.
+          if (isUrlNotAllowedError(e)) throw e;
           // Metadata failures leave the target URL available for browser fallback.
           // eslint-disable-next-line no-console
           console.error('[fetchAndParseMeta]', targetUrl, e);

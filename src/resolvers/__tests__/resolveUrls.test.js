@@ -12,6 +12,10 @@ jest.mock('../../lib/unshorten');
 jest.mock('../../lib/normalize');
 jest.mock('../../lib/fetchAndParseMeta');
 jest.mock('../../lib/scrape');
+jest.mock('../../lib/safeUrl', () => ({
+  ...jest.requireActual('../../lib/safeUrl'),
+  assertHttpUrl: jest.fn(),
+}));
 
 const ScrapeResult = require('../../lib/ScrapeResult');
 const unshorten = require('../../lib/unshorten');
@@ -53,6 +57,93 @@ describe('resolveUrls', () => {
     unshorten.mockClear();
     fetchAndParseMeta.mockClear();
     scrape.mockClear();
+  });
+
+  it('reports NOT_REACHABLE for a non-http URL without fetching it', async () => {
+    const {
+      assertHttpUrl,
+      toBlockedResolveError,
+    } = require('../../lib/safeUrl');
+    normalize.mockImplementation(url => url);
+    assertHttpUrl.mockImplementationOnce(() => {
+      throw toBlockedResolveError(new Error('protocol file: is not allowed'));
+    });
+    const call = {
+      request: { urls: ['file:///etc/passwd'] },
+      write: jest.fn(),
+      end: jest.fn(),
+    };
+    await resolveUrls(call);
+    expect(unshorten).not.toHaveBeenCalled();
+    expect(call.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'file:///etc/passwd',
+        error: ResolveErrorEnum.NOT_REACHABLE,
+      })
+    );
+  });
+
+  it('does not fall back to the browser when metadata fetching is blocked', async () => {
+    const { toBlockedResolveError } = require('../../lib/safeUrl');
+    normalize.mockImplementation(url => url);
+    unshorten.mockImplementation(async url => ({ url, status: 200 }));
+    fetchAndParseMeta.mockRejectedValueOnce(
+      toBlockedResolveError(new Error('resolves to non-public address'))
+    );
+    const call = {
+      request: { urls: ['https://redirects-to-internal.test/'] },
+      write: jest.fn(),
+      end: jest.fn(),
+    };
+    await resolveUrls(call);
+    expect(scrape).not.toHaveBeenCalled();
+    expect(call.write).toHaveBeenCalledWith(
+      expect.objectContaining({ error: ResolveErrorEnum.NOT_REACHABLE })
+    );
+  });
+
+  it('reports NOT_REACHABLE when a redirect leads to a non-http URL', async () => {
+    const {
+      assertHttpUrl,
+      toBlockedResolveError,
+    } = require('../../lib/safeUrl');
+    normalize.mockImplementation(url => url);
+    unshorten.mockImplementation(async () => ({
+      url: 'file:///etc/passwd',
+      status: 302,
+    }));
+    assertHttpUrl
+      .mockImplementationOnce(() => {})
+      .mockImplementationOnce(() => {
+        throw toBlockedResolveError(new Error('protocol file: is not allowed'));
+      });
+    const call = {
+      request: { urls: ['https://redirects-to-file.test/'] },
+      write: jest.fn(),
+      end: jest.fn(),
+    };
+    await resolveUrls(call);
+    expect(assertHttpUrl).toHaveBeenLastCalledWith('file:///etc/passwd');
+    expect(fetchAndParseMeta).not.toHaveBeenCalled();
+    expect(scrape).not.toHaveBeenCalled();
+    expect(call.write).toHaveBeenCalledWith(
+      expect.objectContaining({ error: ResolveErrorEnum.NOT_REACHABLE })
+    );
+  });
+
+  it('does not fall back to Facebook recovery when a redirect is blocked', async () => {
+    const { toBlockedResolveError } = require('../../lib/safeUrl');
+    normalize.mockImplementation(url => url);
+    unshorten.mockRejectedValueOnce(
+      toBlockedResolveError(new Error('resolves to non-public address'))
+    );
+    const url = 'https://l.facebook.com/l.php?u=http%3A%2F%2F127.0.0.1%2F';
+    const call = { request: { urls: [url] }, write: jest.fn(), end: jest.fn() };
+    await resolveUrls(call);
+    expect(resolveFacebookUrl).not.toHaveBeenCalled();
+    expect(call.write).toHaveBeenCalledWith(
+      expect.objectContaining({ url, error: ResolveErrorEnum.NOT_REACHABLE })
+    );
   });
 
   it('should resolve multiple valid urls', done => {

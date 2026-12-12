@@ -1,8 +1,21 @@
 jest.mock('node-fetch', () => jest.fn());
+// Tests below fetch from a local server, so allow loopback.
+jest.mock('../safeUrl', () => {
+  const safeUrl = jest.requireActual('../safeUrl');
+  return {
+    ...safeUrl,
+    safeAgent: safeUrl.createSafeAgents({ filter: () => true }).agent,
+  };
+});
 
 const fetch = require('node-fetch');
 const unshorten = require('../unshorten');
 const ResolveError = require('../ResolveError');
+const { UrlNotAllowedError } = require('../safeUrl');
+const {
+  ResolveError: ResolveErrorEnum,
+  // eslint-disable-next-line node/no-unpublished-require
+} = require('../resolve_error_pb');
 const http = require('http');
 
 const URL = 'http://example.com/';
@@ -17,6 +30,32 @@ const makeRes = ({ status = 200, location = null } = {}) => ({
 
 describe('unshorten', () => {
   beforeEach(() => fetch.mockReset());
+
+  const blockedError = () =>
+    Object.assign(new Error('request failed'), {
+      code: new UrlNotAllowedError('').code,
+    });
+
+  it('throws NOT_REACHABLE when a redirect points to a non-public address', async () => {
+    fetch
+      .mockResolvedValueOnce(
+        makeRes({ status: 301, location: 'http://internal.test/' })
+      )
+      .mockRejectedValueOnce(blockedError());
+    await expect(unshorten(URL)).rejects.toMatchObject({
+      returnedError: ResolveErrorEnum.NOT_REACHABLE,
+      code: 'ERR_URL_NOT_ALLOWED',
+    });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a blocked http URL over https', async () => {
+    fetch.mockRejectedValueOnce(blockedError());
+    await expect(unshorten('http://internal.test/')).rejects.toMatchObject({
+      returnedError: ResolveErrorEnum.NOT_REACHABLE,
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 
   it('cancels an unfinished GET body at the socket and still follows its redirect', async () => {
     fetch.mockImplementation(jest.requireActual('node-fetch/lib/index.js'));
