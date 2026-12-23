@@ -33,6 +33,15 @@ describe('cofactsBotFetch', () => {
     expect(opts.redirect).toBe('follow');
   });
 
+  it('sends extra headers along with its own', async () => {
+    fetch.mockResolvedValueOnce(makeRes());
+    await cofactsBotFetch(URL, { 'Accept-Language': 'zh-TW' });
+
+    const { headers } = fetch.mock.calls[0][1];
+    expect(headers['Accept-Language']).toBe('zh-TW');
+    expect(headers['User-Agent']).toMatch(/CofactsBot/);
+  });
+
   it('returns an unfurl-compatible response object', async () => {
     fetch.mockResolvedValueOnce(makeRes({ body: 'payload', status: 404 }));
     const res = await cofactsBotFetch(URL);

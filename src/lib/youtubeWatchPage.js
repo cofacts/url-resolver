@@ -52,52 +52,121 @@ function objectsAfter(html, prefix) {
 }
 
 /**
- * @param {object} data a ytInitialData object
- * @returns {?string} its watch page's description, or null
+ * @param {string} html
+ * @param {string} videoId
+ * @returns {object[]} content items of the watch pages of that video
  */
-function rendererDescription(data) {
+function watchPageItems(html, videoId) {
+  const items = [];
+  for (const data of objectsAfter(html, 'ytInitialData = ')) {
+    const endpoint = data.currentVideoEndpoint;
+    const watched =
+      endpoint && endpoint.watchEndpoint && endpoint.watchEndpoint.videoId;
+    if (watched === videoId) items.push(...watchPageContents(data));
+  }
+  return items;
+}
+
+/**
+ * @param {object} data a ytInitialData object
+ * @returns {object[]} the items below its player
+ */
+function watchPageContents(data) {
   const contents =
     data.contents &&
     data.contents.twoColumnWatchNextResults &&
     data.contents.twoColumnWatchNextResults.results &&
     data.contents.twoColumnWatchNextResults.results.results &&
     data.contents.twoColumnWatchNextResults.results.results.contents;
-  for (const item of contents || []) {
-    const info = item.videoSecondaryInfoRenderer;
-    const description = info && info.attributedDescription;
-    if (description && typeof description.content === 'string') {
-      return description.content;
+  return contents || [];
+}
+
+/**
+ * The page can carry player data for other videos (e.g. a preview), so only
+ * the videoDetails of the watched one are read.
+ *
+ * @param {string} html
+ * @param {string} videoId
+ * @param {string} field
+ * @returns {?string} the field when it is a string, or null
+ */
+function videoDetail(html, videoId, field) {
+  for (const details of objectsAfter(html, '"videoDetails":')) {
+    if (details.videoId === videoId && typeof details[field] === 'string') {
+      return details[field];
     }
   }
   return null;
 }
 
 /**
- * @param {string} html the JS-rendered watch page
+ * @param {string} html the watch page, as served or JS-rendered
  * @param {string} videoId the watched video
  * @returns {?string} the video description ('' when the video has none), or
  *   null when no page data of that video is found
  */
 function readYouTubeDescription(html, videoId) {
-  for (const data of objectsAfter(html, 'ytInitialData = ')) {
-    const endpoint = data.currentVideoEndpoint;
-    const watched =
-      endpoint && endpoint.watchEndpoint && endpoint.watchEndpoint.videoId;
-    if (watched === videoId) {
-      const description = rendererDescription(data);
-      if (description !== null) return description;
+  const items = watchPageItems(html, videoId);
+  for (const item of items) {
+    const info = item.videoSecondaryInfoRenderer;
+    const description = info && info.attributedDescription;
+    if (description && typeof description.content === 'string') {
+      return description.content;
     }
   }
-  // The page can carry player data for other videos (e.g. a preview).
-  for (const details of objectsAfter(html, '"videoDetails":')) {
-    if (
-      details.videoId === videoId &&
-      typeof details.shortDescription === 'string'
-    ) {
-      return details.shortDescription;
-    }
+  const description = videoDetail(html, videoId, 'shortDescription');
+  if (description !== null) return description;
+  // YouTube marks a video without a description with a placeholder. Go by the
+  // field, not its localized text. Without it the description may have moved,
+  // so report it as unread instead of empty.
+  return items.some(
+    item =>
+      item.videoSecondaryInfoRenderer &&
+      item.videoSecondaryInfoRenderer.descriptionPlaceholder
+  )
+    ? ''
+    : null;
+}
+
+/**
+ * To data center IPs YouTube serves watch pages whose player data asks for a
+ * login ("confirm you're not a bot") and has no title; the heading below the
+ * player still has it.
+ *
+ * @param {string} html the watch page, as served or JS-rendered
+ * @param {string} videoId the watched video
+ * @returns {?string} the video title, or null when the page does not name it
+ */
+function readYouTubePageTitle(html, videoId) {
+  const title = videoDetail(html, videoId, 'title');
+  if (title) return title;
+  for (const item of watchPageItems(html, videoId)) {
+    const info = item.videoPrimaryInfoRenderer;
+    const runs = (info && info.title && info.title.runs) || [];
+    const heading = runs.map(run => run.text).join('');
+    if (heading) return heading;
   }
   return null;
 }
 
-module.exports = { readYouTubeDescription };
+/**
+ * Whether YouTube lets this client play the video. A bot check is
+ * LOGIN_REQUIRED, but so are private and age-restricted videos: only the
+ * (localized) reason tells them apart.
+ *
+ * @param {string} html the watch page, as served or JS-rendered
+ * @returns {{status: ?string, reason: ?string}} of the page's first player
+ */
+function readYouTubePlayability(html) {
+  const [playability = {}] = objectsAfter(html, '"playabilityStatus":');
+  return {
+    status: playability.status || null,
+    reason: playability.reason || null,
+  };
+}
+
+module.exports = {
+  readYouTubeDescription,
+  readYouTubePageTitle,
+  readYouTubePlayability,
+};
