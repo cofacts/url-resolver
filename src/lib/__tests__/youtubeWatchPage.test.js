@@ -1,4 +1,7 @@
-const { readYouTubeDescription } = require('../youtubeWatchPage');
+const {
+  readYouTubeDescription,
+  readYouTubePageTitle,
+} = require('../youtubeWatchPage');
 
 const A = 'WcKRv6YUHd0';
 const B = 'CC-Eg2vK5gw';
@@ -51,9 +54,54 @@ describe('readYouTubeDescription', () => {
     expect(readYouTubeDescription(html, A)).toBe('this');
   });
 
+  it('returns an empty description when the page shows none', () => {
+    const html = page(script('ytInitialData', watchData(A, { owner: {} })));
+    expect(readYouTubeDescription(html, A)).toBe('');
+    expect(readYouTubeDescription(html, B)).toBeNull();
+  });
+
   it('keeps an empty description, and returns null without data of the video', () => {
     expect(readYouTubeDescription(page(player(A, '')), A)).toBe('');
     expect(readYouTubeDescription(page(player(B, 'other')), A)).toBeNull();
     expect(readYouTubeDescription('<html><body></body></html>', A)).toBeNull();
+  });
+});
+
+describe('readYouTubePageTitle', () => {
+  const details = videoDetails =>
+    page(script('ytInitialPlayerResponse', { videoDetails }));
+
+  it("reads the watched video's title only", () => {
+    const html =
+      details({ videoId: B, title: 'other' }) +
+      details({ videoId: A, title: 'this "video"' });
+    expect(readYouTubePageTitle(html, A)).toBe('this "video"');
+  });
+
+  it("reads the watched video's heading when the player has no title", () => {
+    const heading = (videoId, ...texts) => {
+      const data = watchData(videoId, described('text'));
+      data.contents.twoColumnWatchNextResults.results.results.contents.unshift({
+        videoPrimaryInfoRenderer: {
+          title: { runs: texts.map(text => ({ text })) },
+        },
+      });
+      return page(script('ytInitialData', data));
+    };
+    const player = details({ videoId: A });
+    expect(
+      readYouTubePageTitle(player + heading(A, 'this ', '#video'), A)
+    ).toBe('this #video');
+    expect(readYouTubePageTitle(player + heading(B, 'other'), A)).toBeNull();
+  });
+
+  it('returns null without a title of the video', () => {
+    expect(readYouTubePageTitle(details({ videoId: A }), A)).toBeNull();
+    expect(
+      readYouTubePageTitle(details({ videoId: A, title: '' }), A)
+    ).toBeNull();
+    expect(
+      readYouTubePageTitle(details({ videoId: B, title: 'x' }), A)
+    ).toBeNull();
   });
 });
