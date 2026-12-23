@@ -54,10 +54,19 @@ describe('readYouTubeDescription', () => {
     expect(readYouTubeDescription(html, A)).toBe('this');
   });
 
-  it('returns an empty description when the page shows none', () => {
-    const html = page(script('ytInitialData', watchData(A, { owner: {} })));
+  it.each([
+    '創作者未新增影片說明。',
+    'No description has been added to this video.',
+  ])('returns an empty description when YouTube says "%s"', text => {
+    const info = { owner: {}, descriptionPlaceholder: { runs: [{ text }] } };
+    const html = page(script('ytInitialData', watchData(A, info)));
     expect(readYouTubeDescription(html, A)).toBe('');
     expect(readYouTubeDescription(html, B)).toBeNull();
+  });
+
+  it('returns null when there is neither a description nor the placeholder', () => {
+    const html = page(script('ytInitialData', watchData(A, { owner: {} })));
+    expect(readYouTubeDescription(html, A)).toBeNull();
   });
 
   it('keeps an empty description, and returns null without data of the video', () => {

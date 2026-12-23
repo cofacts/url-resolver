@@ -116,9 +116,16 @@ function readYouTubeDescription(html, videoId) {
   }
   const description = videoDetail(html, videoId, 'shortDescription');
   if (description !== null) return description;
-  // The section below the player is there without a description: the video has
-  // none, and the player data asks for a login (see readYouTubePageTitle).
-  return items.some(item => item.videoSecondaryInfoRenderer) ? '' : null;
+  // YouTube marks a video without a description with a placeholder. Go by the
+  // field, not its localized text. Without it the description may have moved,
+  // so report it as unread instead of empty.
+  return items.some(
+    item =>
+      item.videoSecondaryInfoRenderer &&
+      item.videoSecondaryInfoRenderer.descriptionPlaceholder
+  )
+    ? ''
+    : null;
 }
 
 /**

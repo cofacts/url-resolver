@@ -370,6 +370,16 @@ describe('scrape of a YouTube video', () => {
     expect(page.close).toHaveBeenCalledTimes(1);
   });
 
+  it('fails instead of returning an error page when the browser gets 429 too', async () => {
+    serve('Too many requests', 429);
+    page.goto.mockResolvedValue({
+      headers: () => ({ 'content-type': 'text/html' }),
+      status: () => 429,
+    });
+    await expect(require('../scrape')(WATCH)).rejects.toThrow('429');
+    expect(page.close).toHaveBeenCalledTimes(1);
+  });
+
   it('uses the browser when the document cannot be fetched', async () => {
     cofactsBotFetch.mockRejectedValue(new Error('timeout'));
     expect((await require('../scrape')(WATCH)).title).toBe('Rendered');
