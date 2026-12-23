@@ -370,14 +370,40 @@ describe('scrape of a YouTube video', () => {
     expect(page.close).toHaveBeenCalledTimes(1);
   });
 
-  it('fails instead of returning an error page when the browser gets 429 too', async () => {
-    serve('Too many requests', 429);
-    page.goto.mockResolvedValue({
-      headers: () => ({ 'content-type': 'text/html' }),
-      status: () => 429,
+  describe('when the browser gets a response', () => {
+    const mainFrame = {};
+    // Emits the responses while loading, then times out: page.goto() rejects
+    // and never returns the page's response.
+    const respondThenTimeOut = responses => {
+      const { TimeoutError } = require('puppeteer');
+      page.mainFrame = () => mainFrame;
+      page.goto.mockImplementation(async () => {
+        const [, onResponse] = page.on.mock.calls.find(
+          ([event]) => event === 'response'
+        );
+        responses.forEach(([status, frame = mainFrame, isNavigation = true]) =>
+          onResponse({
+            status: () => status,
+            frame: () => frame,
+            request: () => ({ isNavigationRequest: () => isNavigation }),
+          })
+        );
+        throw new TimeoutError('5000 ms exceeded');
+      });
+    };
+
+    beforeEach(() => serve('Too many requests', 429));
+
+    it('fails on an error page, even one that never finishes loading', async () => {
+      respondThenTimeOut([[302], [429]]);
+      await expect(require('../scrape')(WATCH)).rejects.toThrow('429');
+      expect(page.close).toHaveBeenCalledTimes(1);
     });
-    await expect(require('../scrape')(WATCH)).rejects.toThrow('429');
-    expect(page.close).toHaveBeenCalledTimes(1);
+
+    it('ignores errors of frames and other resources', async () => {
+      respondThenTimeOut([[200], [403, {}], [404, mainFrame, false]]);
+      expect((await require('../scrape')(WATCH)).title).toBe('Rendered');
+    });
   });
 
   it('uses the browser when the document cannot be fetched', async () => {
