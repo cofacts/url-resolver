@@ -8,6 +8,7 @@ jest.mock(
 );
 jest.mock('puppeteer-core', () => ({ connect: jest.fn() }), { virtual: true });
 jest.mock('../launchOrConnect', () => jest.fn());
+jest.mock('../cofactsBotFetch', () => ({ cofactsBotFetch: jest.fn() }));
 jest.mock('../rollbar', () => ({ warn: jest.fn(), error: jest.fn() }));
 
 describe('scrape request interception', () => {
@@ -264,6 +265,187 @@ describe('scrape request interception', () => {
     await expect(scrape('https://example.test/')).rejects.toBeInstanceOf(
       ResolveError
     );
+  });
+});
+
+describe('scrape of a YouTube video', () => {
+  const ID = 'WcKRv6YUHd0';
+  const WATCH = `https://www.youtube.com/watch?v=${ID}`;
+  const servedHtml = videoDetails =>
+    `<script>var ytInitialPlayerResponse = ${JSON.stringify({
+      videoDetails,
+    })};</script>`;
+  let page;
+  let browser;
+  let cofactsBotFetch;
+
+  const serve = (html, status = 200) =>
+    cofactsBotFetch.mockResolvedValue({
+      status,
+      arrayBuffer: async () => Buffer.from(html),
+    });
+
+  beforeEach(() => {
+    jest.resetModules();
+    page = {
+      setRequestInterception: jest.fn().mockResolvedValue(),
+      setUserAgent: jest.fn().mockResolvedValue(),
+      setBypassCSP: jest.fn().mockResolvedValue(),
+      setExtraHTTPHeaders: jest.fn().mockResolvedValue(),
+      on: jest.fn(),
+      goto: jest.fn().mockResolvedValue({
+        headers: () => ({ 'content-type': 'text/html' }),
+        status: () => 200,
+      }),
+      content: jest.fn().mockResolvedValue('<html></html>'),
+      setJavaScriptEnabled: jest.fn().mockResolvedValue(),
+      reload: jest.fn().mockResolvedValue(),
+      setContent: jest.fn().mockResolvedValue(),
+      waitForNavigation: jest.fn().mockResolvedValue(),
+      evaluate: jest
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(WATCH)
+        .mockResolvedValueOnce('https://image.test/img.jpg')
+        .mockResolvedValueOnce({ title: 'Rendered', textContent: 'Body' }),
+      close: jest.fn().mockResolvedValue(),
+    };
+    browser = {
+      newPage: jest.fn().mockResolvedValue(page),
+      userAgent: jest.fn().mockResolvedValue('HeadlessChrome/148'),
+      on: jest.fn(),
+    };
+    require('../launchOrConnect').mockReturnValue(Promise.resolve(browser));
+    ({ cofactsBotFetch } = require('../cofactsBotFetch'));
+  });
+
+  it('reads the served document without opening a browser page', async () => {
+    const html = servedHtml({
+      videoId: ID,
+      title: '標題',
+      shortDescription: ' About it\n',
+    });
+    serve(html);
+    const result = await require('../scrape')(WATCH);
+
+    expect(result).toMatchObject({
+      canonical: WATCH,
+      title: '標題',
+      summary: 'About it',
+      topImageUrl: `https://i.ytimg.com/vi/${ID}/hqdefault.jpg`,
+      html,
+      status: 200,
+    });
+    expect(cofactsBotFetch).toHaveBeenCalledWith(WATCH, {
+      'Accept-Language': 'zh-TW,zh;q=0.9',
+    });
+    expect(browser.newPage).not.toHaveBeenCalled();
+  });
+
+  it('accepts an empty description and keeps the Shorts canonical', async () => {
+    serve(servedHtml({ videoId: ID, title: 'Title', shortDescription: '' }));
+    const url = `https://www.youtube.com/shorts/${ID}`;
+    const result = await require('../scrape')(`${url}?si=x`);
+
+    expect(result.summary).toBe('');
+    expect(result.canonical).toBe(url);
+    expect(browser.newPage).not.toHaveBeenCalled();
+  });
+
+  const complete = { videoId: ID, title: 'Title', shortDescription: 'About' };
+  it.each([
+    ['lacks the title', { ...complete, title: undefined }, 200],
+    [
+      'lacks the description',
+      { ...complete, shortDescription: undefined },
+      200,
+    ],
+    ['is about another video', { ...complete, videoId: 'CC-Eg2vK5gw' }, 200],
+    ['is an error page', complete, 429],
+  ])('uses the browser when the document %s', async (_, details, status) => {
+    serve(servedHtml(details), status);
+    expect((await require('../scrape')(WATCH)).title).toBe('Rendered');
+    expect(page.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the browser when the document cannot be fetched', async () => {
+    cofactsBotFetch.mockRejectedValue(new Error('timeout'));
+    expect((await require('../scrape')(WATCH)).title).toBe('Rendered');
+  });
+
+  describe('logs', () => {
+    const login = {
+      status: 'LOGIN_REQUIRED',
+      reason: '登入帳戶以確認你不是機器人',
+    };
+    const botChecked = videoDetails =>
+      `<script>var ytInitialPlayerResponse = ${JSON.stringify({
+        playabilityStatus: login,
+        videoDetails,
+      })};</script>`;
+    let info;
+    const logged = () =>
+      info.mock.calls
+        .filter(([label]) => label === '[scrape] served YouTube page')
+        .map(([, json]) => JSON.parse(json));
+
+    beforeEach(() => {
+      info = jest.spyOn(console, 'info').mockImplementation(() => {});
+    });
+    afterEach(() => info.mockRestore());
+
+    it('the HTTP status when rate limited', async () => {
+      serve('Too many requests', 429);
+      await require('../scrape')(WATCH);
+      expect(logged()).toEqual([
+        { url: WATCH, fallback: true, httpStatus: 429 },
+      ]);
+    });
+
+    it('the bot check and the missing fields', async () => {
+      serve(botChecked({ videoId: ID }));
+      await require('../scrape')(WATCH);
+      expect(logged()).toEqual([
+        {
+          url: WATCH,
+          fallback: true,
+          httpStatus: 200,
+          title: 'missing',
+          description: 'missing',
+          playability: login.status,
+          reason: login.reason,
+        },
+      ]);
+    });
+
+    it('an empty description, and nothing for a complete page', async () => {
+      serve(servedHtml({ ...complete, shortDescription: '' }));
+      await require('../scrape')(WATCH);
+      expect(logged()).toEqual([
+        {
+          url: WATCH,
+          fallback: false,
+          httpStatus: 200,
+          title: 'ok',
+          description: 'empty',
+          playability: null,
+          reason: null,
+        },
+      ]);
+
+      info.mockClear();
+      serve(servedHtml(complete));
+      await require('../scrape')(WATCH);
+      expect(logged()).toEqual([]);
+    });
+  });
+
+  it('does not fetch other pages itself', async () => {
+    await require('../scrape')('https://www.youtube.com/@YouTube');
+    expect(cofactsBotFetch).not.toHaveBeenCalled();
+    expect(browser.newPage).toHaveBeenCalledTimes(1);
   });
 });
 

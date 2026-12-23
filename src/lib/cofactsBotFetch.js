@@ -13,9 +13,10 @@ const USER_AGENT =
  * runs its own status/content-type/charset handling against the returned object.
  *
  * @param {string} url
+ * @param {Object<string, string>} [headers] extra request headers
  * @returns {Promise<{url: string, status: number, arrayBuffer: () => Promise<Buffer>, headers: {get: (name: string) => ?string}}>}
  */
-async function cofactsBotFetch(url) {
+async function cofactsBotFetch(url, headers = {}) {
   const res = await fetch(url, {
     method: 'GET',
     timeout: FETCH_TIMEOUT,
@@ -23,6 +24,7 @@ async function cofactsBotFetch(url) {
     headers: {
       'User-Agent': USER_AGENT,
       Accept: 'text/html,application/xhtml+xml',
+      ...headers,
     },
     redirect: 'follow',
     agent: safeAgent,

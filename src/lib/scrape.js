@@ -3,10 +3,15 @@ const fs = require('fs');
 const { TimeoutError } = require('puppeteer');
 const launchOrConnect = require('./launchOrConnect');
 const ResolveError = require('./ResolveError');
+const { cofactsBotFetch } = require('./cofactsBotFetch');
 const extractArticle = require('./extractArticle');
 const ScrapeResult = require('./ScrapeResult');
 const { isYouTubeUrl, getVideoId } = require('./youtube');
-const { readYouTubeDescription } = require('./youtubeWatchPage');
+const {
+  readYouTubeDescription,
+  readYouTubePageTitle,
+  readYouTubePlayability,
+} = require('./youtubeWatchPage');
 const rollbar = require('./rollbar');
 
 // eslint-disable-next-line node/no-unpublished-require
@@ -127,11 +132,103 @@ async function stop(page) {
 }
 
 /**
+ * Logs why a served YouTube page needs the browser or has no description, so
+ * that rate limiting (httpStatus 429) and bot checks (playability
+ * LOGIN_REQUIRED with its reason) can be told apart from videos that have no
+ * description.
+ *
+ * @param {string} url
+ * @param {object} details
+ */
+function logServedYouTubePage(url, details) {
+  // eslint-disable-next-line no-console
+  console.info(
+    '[scrape] served YouTube page',
+    JSON.stringify({ url, ...details })
+  );
+}
+
+/**
+ * Reads a YouTube video from the HTML YouTube serves, without the browser. The
+ * document already embeds the title and description, while rendering it (about
+ * 1.4 MB of HTML plus the player's JS) drove Chromium out of memory on prod
+ * (Dec 2026).
+ *
+ * @param {string} url
+ * @param {string} videoId
+ * @returns {Promise<?ScrapeResult>} null when the page cannot be fetched or
+ *   lacks either field, so that the browser has to read it
+ */
+async function readServedYouTubeVideo(url, videoId) {
+  const startTime = Date.now();
+  try {
+    const response = await cofactsBotFetch(url, {
+      'Accept-Language': ACCEPT_LANGUAGE,
+    });
+    if (response.status !== 200) {
+      logServedYouTubePage(url, {
+        fallback: true,
+        httpStatus: response.status,
+      });
+      return null;
+    }
+    const html = Buffer.from(await response.arrayBuffer()).toString('utf-8');
+    const title = readYouTubePageTitle(html, videoId);
+    const description = readYouTubeDescription(html, videoId);
+    const fallback = title === null || description === null;
+    if (fallback || !description.trim()) {
+      const { status: playability, reason } = readYouTubePlayability(html);
+      logServedYouTubePage(url, {
+        fallback,
+        httpStatus: response.status,
+        title: title === null ? 'missing' : 'ok',
+        description:
+          description === null
+            ? 'missing'
+            : description.trim()
+            ? 'ok'
+            : 'empty',
+        playability,
+        reason,
+      });
+    }
+    if (fallback) return null;
+
+    // eslint-disable-next-line no-console
+    console.info(
+      `[GET] ${url} - ${html.length} - ${Date.now() - startTime}ms (no browser)`
+    );
+    // Same as the page's <link rel=canonical>.
+    const path = new URL(url).pathname.startsWith('/shorts/')
+      ? `shorts/${videoId}`
+      : `watch?v=${videoId}`;
+    return new ScrapeResult({
+      canonical: `https://www.youtube.com/${path}`,
+      title,
+      summary: description.trim(),
+      topImageUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      html,
+      status: response.status,
+    });
+  } catch (e) {
+    // eslint-disable-next-line no-console
+    console.error('[scrape] served YouTube page', url, e);
+    return null;
+  }
+}
+
+/**
  * Fetches the given url
  * @param {string} url - The URL to scrape
  * @return {Promise<ScrapeResult>}
  */
 async function scrape(url) {
+  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
+  if (videoId) {
+    const video = await readServedYouTubeVideo(url, videoId);
+    if (video) return video;
+  }
+
   const browser = await getBrowser();
   const userAgent = await resolveUserAgent(browser);
   const page = await browser.newPage();
