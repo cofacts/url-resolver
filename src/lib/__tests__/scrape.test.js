@@ -433,6 +433,16 @@ describe('scrape of a YouTube video', () => {
     expect(page.close).toHaveBeenCalledTimes(1);
   });
 
+  it('fails instead of returning an error page when the browser gets 429 too', async () => {
+    serve('Too many requests', 429);
+    page.goto.mockResolvedValue({
+      headers: () => ({ 'content-type': 'text/html' }),
+      status: () => 429,
+    });
+    await expect(require('../scrape')(WATCH)).rejects.toThrow('429');
+    expect(page.close).toHaveBeenCalledTimes(1);
+  });
+
   it('does not go on to the browser when the fetch is cancelled', async () => {
     const controller = new global.AbortController();
     const { signal } = controller;

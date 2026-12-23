@@ -178,6 +178,8 @@ async function readServedYouTubeVideo(url, videoId, signal) {
         fallback: true,
         httpStatus: response.status,
       });
+      // An unread body can keep its connection open.
+      await response.arrayBuffer();
       return null;
     }
     const html = Buffer.from(await response.arrayBuffer()).toString('utf-8');
@@ -342,6 +344,16 @@ async function scrapePage(url, page, signal) {
         // unkown error, directly return
         throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR, e);
     }
+  }
+  // Only video pages have a description, matched to the video ID.
+  // music.youtube.com tracks are rewritten to www.youtube.com by normalize().
+  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
+  if (videoId && response && response.status() >= 400) {
+    // e.g. 429: the error page's text would pass for the video's description.
+    throw new ResolveError(
+      ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR,
+      new Error(`YouTube responded with ${response.status()}`)
+    );
   }
   if (response) {
     const contentType = response.headers()['content-type'];
@@ -575,9 +587,6 @@ async function scrapePage(url, page, signal) {
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
   }
 
-  // Only a video page has a description, matched to its video ID.
-  // music.youtube.com tracks are rewritten to www.youtube.com by normalize().
-  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
   const youtubeDescription = videoId
     ? readYouTubeDescription(html, videoId)
     : null;
