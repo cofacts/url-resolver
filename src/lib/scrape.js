@@ -135,23 +135,34 @@ async function scrape(url) {
   const browser = await getBrowser();
   const userAgent = await resolveUserAgent(browser);
   const page = await browser.newPage();
+  // When the page's process dies (e.g. out of memory), pending calls get no
+  // reply and only reject after Puppeteer's 180 s protocol timeout.
+  const crashed = new Promise((_, reject) => {
+    page.on('error', e =>
+      reject(new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR, e))
+    );
+  });
   try {
-    await page.setUserAgent(userAgent);
-    // A Trusted Types CSP (e.g. YouTube) rejects the string HTML that
-    // setContent() and Readability assign, leaving only the JS-disabled DOM.
-    await page.setBypassCSP(true);
-    // Chromium asks for en-US by default, and sites that localize by
-    // Accept-Language then serve English: YouTube translates titles and
-    // descriptions of zh-Hant videos into English. With zh-TW, Taiwanese
-    // content stays as written; YouTube still converts zh-CN videos to
-    // Traditional Chinese.
-    await page.setExtraHTTPHeaders({ 'Accept-Language': ACCEPT_LANGUAGE });
-    return await scrapePage(url, page);
+    return await Promise.race([crashed, setUpAndScrape(url, page, userAgent)]);
   } finally {
     // Cleanup must cover setup failures too, without masking the scrape error
     // when the browser has already disconnected.
     await page.close().catch(() => {});
   }
+}
+
+async function setUpAndScrape(url, page, userAgent) {
+  await page.setUserAgent(userAgent);
+  // A Trusted Types CSP (e.g. YouTube) rejects the string HTML that
+  // setContent() and Readability assign, leaving only the JS-disabled DOM.
+  await page.setBypassCSP(true);
+  // Chromium asks for en-US by default, and sites that localize by
+  // Accept-Language then serve English: YouTube translates titles and
+  // descriptions of zh-Hant videos into English. With zh-TW, Taiwanese
+  // content stays as written; YouTube still converts zh-CN videos to
+  // Traditional Chinese.
+  await page.setExtraHTTPHeaders({ 'Accept-Language': ACCEPT_LANGUAGE });
+  return scrapePage(url, page);
 }
 
 async function scrapePage(url, page) {

@@ -9,6 +9,8 @@ jest.mock(
 jest.mock('puppeteer-core', () => ({ connect: jest.fn() }), { virtual: true });
 jest.mock('../launchOrConnect', () => jest.fn());
 jest.mock('../rollbar', () => ({ warn: jest.fn(), error: jest.fn() }));
+// eslint-disable-next-line node/no-unpublished-require
+const { ResolveError: ResolveErrorEnum } = require('../resolve_error_pb');
 
 describe('scrape request interception', () => {
   const ORIGINAL_ENV = process.env;
@@ -206,6 +208,23 @@ describe('scrape request interception', () => {
     await expect(require('../scrape')('https://example.test/')).rejects.toBe(
       error
     );
+    expect(mockPage.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails and closes the page as soon as the page crashes', async () => {
+    // Like a real crash: the pending call never gets a reply.
+    mockPage.goto.mockReturnValue(new Promise(() => {}));
+    mockPage.on.mockImplementation((event, handler) => {
+      if (event === 'error') {
+        setTimeout(() => handler(new Error('Page crashed!')), 0);
+      }
+    });
+    await expect(
+      require('../scrape')('https://example.test/')
+    ).rejects.toMatchObject({
+      returnedError: ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR,
+      message: expect.stringContaining('Page crashed!'),
+    });
     expect(mockPage.close).toHaveBeenCalledTimes(1);
   });
 
