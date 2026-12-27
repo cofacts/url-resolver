@@ -459,7 +459,9 @@ describe('scrape of a YouTube video', () => {
 
     it('fails on an error page, even one that never finishes loading', async () => {
       respondThenTimeOut([[302], [429]]);
-      await expect(require('../scrape')(WATCH)).rejects.toThrow('429');
+      const error = await require('../scrape')(WATCH).catch(e => e);
+      expect(error.message).toContain('429');
+      expect(error.status).toBe(429);
       expect(page.close).toHaveBeenCalledTimes(1);
     });
 

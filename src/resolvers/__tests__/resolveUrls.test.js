@@ -893,6 +893,25 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
+    it('reports the status of an error page over that of the metadata', async () => {
+      fetchAndParseMeta.mockResolvedValue(
+        Object.assign(placeholderPage(), { status: 200 })
+      );
+      scrape.mockRejectedValue(
+        Object.assign(new Error('YouTube responded with 429'), { status: 429 })
+      );
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'oEmbed title',
+          summary: '',
+          status: 429,
+          successfully_resolved: true,
+        })
+      );
+    });
+
     it('opens a short link to a YouTube Music track as the video', async () => {
       unshorten.mockResolvedValue({
         url: 'https://music.youtube.com/watch?v=CC-Eg2vK5gw&si=x',

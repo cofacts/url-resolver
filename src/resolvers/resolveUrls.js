@@ -199,6 +199,10 @@ function resolveUrls(call) {
             if (isCancelled()) return;
             // eslint-disable-next-line no-console
             console.error('[scrape] YouTube', targetUrl, e);
+            // The metadata fetch may have got a 200. Report the status of the
+            // error page (e.g. 429), so that callers can tell this from a
+            // video without a description.
+            if (e.status) fetchResult.status = e.status;
           }
           if (isCancelled()) return;
           if (scraped) fetchResult.merge(scraped);

@@ -361,10 +361,12 @@ async function scrapePage(url, page, signal) {
   const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
   if (videoId && pageStatus >= 400) {
     // e.g. 429: the error page's text would pass for the video's description.
-    throw new ResolveError(
+    const error = new ResolveError(
       ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR,
       new Error(`YouTube responded with ${pageStatus}`)
     );
+    error.status = pageStatus;
+    throw error;
   }
   if (response) {
     const contentType = response.headers()['content-type'];
