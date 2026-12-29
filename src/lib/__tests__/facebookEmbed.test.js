@@ -123,4 +123,35 @@ describe('readFacebookEmbed post content', () => {
     expect(post.topImageUrl).toMatch(/fbcdn\.net\/v\/t39\.30808-6\/509690499/);
     expect(post.isIncomplete).toBe(false);
   });
+
+  it('returns empty result without fetching when signal is already aborted', async () => {
+    const controller = new global.AbortController();
+    controller.abort();
+    expect(
+      await readFacebookEmbed('https://www.facebook.com/a/posts/1', {
+        signal: controller.signal,
+      })
+    ).toEqual({ unavailable: false, post: null });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('aborts the in-flight embed fetch when signal aborts', async () => {
+    const controller = new global.AbortController();
+    let seenSignal;
+    fetch.mockImplementationOnce((url, opts) => {
+      seenSignal = opts.signal;
+      return new Promise((_, reject) => {
+        opts.signal.addEventListener('abort', () =>
+          reject(new Error('aborted'))
+        );
+      });
+    });
+
+    const promise = readFacebookEmbed('https://www.facebook.com/a/posts/1', {
+      signal: controller.signal,
+    });
+    controller.abort();
+    expect(seenSignal.aborted).toBe(true);
+    expect(await promise).toEqual({ unavailable: false, post: null });
+  });
 });

@@ -13,9 +13,10 @@ const USER_AGENT =
  * runs its own status/content-type/charset handling against the returned object.
  *
  * @param {string} url
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<{url: string, status: number, arrayBuffer: () => Promise<Buffer>, headers: {get: (name: string) => ?string}}>}
  */
-async function cofactsBotFetch(url) {
+async function cofactsBotFetch(url, { signal } = {}) {
   const res = await fetch(url, {
     method: 'GET',
     timeout: FETCH_TIMEOUT,
@@ -26,6 +27,7 @@ async function cofactsBotFetch(url) {
     },
     redirect: 'follow',
     agent: safeAgent,
+    ...(signal ? { signal } : {}),
   });
   return {
     url: res.url || url,

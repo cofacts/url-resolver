@@ -126,15 +126,29 @@ async function stop(page) {
   }
 }
 
+function createAbortError() {
+  const err = new Error('The operation was aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
 /**
  * Fetches the given url
  * @param {string} url - The URL to scrape
+ * @param {{ signal?: AbortSignal }} [options]
  * @return {Promise<ScrapeResult>}
  */
-async function scrape(url) {
+async function scrape(url, { signal } = {}) {
+  if (signal && signal.aborted) throw createAbortError();
   const browser = await getBrowser();
+  if (signal && signal.aborted) throw createAbortError();
   const userAgent = await resolveUserAgent(browser);
+  if (signal && signal.aborted) throw createAbortError();
   const page = await browser.newPage();
+  if (signal && signal.aborted) {
+    await page.close().catch(() => {});
+    throw createAbortError();
+  }
   // When the page's process dies (e.g. out of memory), pending calls get no
   // reply and only reject after Puppeteer's 180 s protocol timeout.
   const crashed = new Promise((_, reject) => {
@@ -142,16 +156,29 @@ async function scrape(url) {
       reject(new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR, e))
     );
   });
+  const racers = [crashed, setUpAndScrape(url, page, userAgent, signal)];
+  let onAbort;
+  if (signal) {
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => {
+        page.close().catch(() => {});
+        reject(createAbortError());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    racers.push(aborted);
+  }
   try {
-    return await Promise.race([crashed, setUpAndScrape(url, page, userAgent)]);
+    return await Promise.race(racers);
   } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort);
     // Cleanup must cover setup failures too, without masking the scrape error
     // when the browser has already disconnected.
     await page.close().catch(() => {});
   }
 }
 
-async function setUpAndScrape(url, page, userAgent) {
+async function setUpAndScrape(url, page, userAgent, signal) {
   await page.setUserAgent(userAgent);
   // A Trusted Types CSP (e.g. YouTube) rejects the string HTML that
   // setContent() and Readability assign, leaving only the JS-disabled DOM.
@@ -162,10 +189,10 @@ async function setUpAndScrape(url, page, userAgent) {
   // content stays as written; YouTube still converts zh-CN videos to
   // Traditional Chinese.
   await page.setExtraHTTPHeaders({ 'Accept-Language': ACCEPT_LANGUAGE });
-  return scrapePage(url, page);
+  return scrapePage(url, page, signal);
 }
 
-async function scrapePage(url, page) {
+async function scrapePage(url, page, signal) {
   if (SCRAPE_BLOCK_RESOURCES.length > 0) {
     await page.setRequestInterception(true);
     page.on('request', req => {
@@ -194,6 +221,7 @@ async function scrapePage(url, page) {
       timeout: FETCHING_TIMEOUT,
     });
   } catch (e) {
+    if (signal && signal.aborted) throw createAbortError();
     const errorStr = e.toString();
 
     switch (true) {
@@ -237,6 +265,7 @@ async function scrapePage(url, page) {
   try {
     html = await page.content();
   } catch (e) {
+    if (signal && signal.aborted) throw createAbortError();
     // Maybe context destroyed error (caused by JS / HTML redirects)
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR, e);
   }
@@ -257,6 +286,7 @@ async function scrapePage(url, page) {
       timeout: PROCESSING_TIMEOUT,
     });
   } catch (e) {
+    if (signal && signal.aborted) throw createAbortError();
     if (!(e instanceof TimeoutError)) {
       throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR, e);
     }
@@ -274,6 +304,7 @@ async function scrapePage(url, page) {
       timeout: PROCESSING_TIMEOUT,
     });
   } catch (e) {
+    if (signal && signal.aborted) throw createAbortError();
     // TimeoutError means the re-injected DOM never settled but is still set.
     if (!(e instanceof TimeoutError)) {
       // setContent runs document.open() then document.write(); a Trusted-Types
@@ -291,6 +322,7 @@ async function scrapePage(url, page) {
           timeout: PROCESSING_TIMEOUT,
         });
       } catch (reloadError) {
+        if (signal && signal.aborted) throw createAbortError();
         if (!(reloadError instanceof TimeoutError)) {
           throw new ResolveError(
             ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR,
@@ -336,6 +368,7 @@ async function scrapePage(url, page) {
       return declared;
     });
   } catch (e) {
+    if (signal && signal.aborted) throw createAbortError();
     // Maybe context destroyed error (caused by JS / HTML redirects)
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR, e);
   }
@@ -384,6 +417,7 @@ async function scrapePage(url, page) {
       return new URL(largestImg.src, location.href).href;
     });
   } catch (e) {
+    if (signal && signal.aborted) throw createAbortError();
     // Cannot get top image URL is not a big deal, just log error
 
     rollbar.error(e, '[scrape] topImageUrl error', { url });
@@ -404,6 +438,7 @@ async function scrapePage(url, page) {
       extractArticle.toString()
     );
   } catch (e) {
+    if (signal && signal.aborted) throw createAbortError();
     rollbar.error(e, '[scrape] executor error', { url });
   }
 
@@ -420,6 +455,7 @@ async function scrapePage(url, page) {
         };
       });
     } catch (e) {
+      if (signal && signal.aborted) throw createAbortError();
       rollbar.error(e, '[scrape] executor-fallback', { url });
     }
   }

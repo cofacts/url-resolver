@@ -55,15 +55,18 @@ function httpsUpgrade(url) {
  * back to GET when the server rejects HEAD with 405 or 501.
  *
  * @param {string} url
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<{ url: string, status: number }>} final URL and the last
  *   response status. `status` is 0 when no response was obtained.
  */
-async function unshorten(url) {
+async function unshorten(url, { signal } = {}) {
   let current = url;
   let lastStatus = 0;
   const seen = new Set([current]);
 
   for (let hop = 0; hop < MAX_HOPS; hop++) {
+    if (signal && signal.aborted) return { url: current, status: lastStatus };
+
     // Any hop (the input, a shortener target, a login `next`) may be a
     // Facebook outbound wrapper; continue from its target without fetching it.
     const outbound = outboundLinkTarget(current);
@@ -76,6 +79,11 @@ async function unshorten(url) {
 
     let res;
     const controller = new AbortController();
+    const onAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) return { url: current, status: lastStatus };
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
     const options = { ...FETCH_OPTS, signal: controller.signal };
     try {
       res = await fetch(current, { method: 'HEAD', ...options });
@@ -87,6 +95,7 @@ async function unshorten(url) {
       // downloading potentially large files in the background.
       if (res.body) res.body.destroy();
     } catch (e) {
+      if (signal && signal.aborted) return { url: current, status: lastStatus };
       // A hop to a non-public address must not be handed on to other fetchers.
       if (isUrlNotAllowedError(e)) throw toBlockedResolveError(e);
       const mapped = mapFetchError(e);
@@ -106,6 +115,7 @@ async function unshorten(url) {
       console.error('[unshorten]', current, e);
       return { url: current, status: lastStatus };
     } finally {
+      if (signal) signal.removeEventListener('abort', onAbort);
       // node-fetch v2 exposes a piped body; destroying that stream alone
       // does not reliably close the underlying HTTP request.
       controller.abort();
