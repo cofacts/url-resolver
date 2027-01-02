@@ -227,8 +227,8 @@ describe('resolveUrls', () => {
             ([scrapResult]) => scrapResult.url === badUrl
           )
         ).toMatchInlineSnapshot(`
-Array [
-  Object {
+[
+  {
     "canonical": "unshortened bad youtube url",
     "html": undefined,
     "status": undefined,
@@ -288,8 +288,8 @@ Array [
             ([scrapResult]) => scrapResult.url === badUrl
           )
         ).toMatchInlineSnapshot(`
-Array [
-  Object {
+[
+  {
     "canonical": "normalized bad youtube url",
     "error": 3,
     "html": undefined,
@@ -351,8 +351,8 @@ Array [
             ([scrapResult]) => scrapResult.url === emptySummaryUrl
           )
         ).toMatchInlineSnapshot(`
-Array [
-  Object {
+[
+  {
     "canonical": "canonical from parseMeta",
     "html": undefined,
     "status": undefined,
@@ -373,8 +373,8 @@ Array [
             ([scrapResult]) => scrapResult.url === scrapFailUrl
           )
         ).toMatchInlineSnapshot(`
-Array [
-  Object {
+[
+  {
     "canonical": "canonical from parseMeta",
     "error": 6,
     "html": undefined,

@@ -1,3 +1,4 @@
+/** @jest-environment jsdom */
 /* eslint-env browser */
 const { Readability } = require('@mozilla/readability');
 const extractArticle = require('../extractArticle');

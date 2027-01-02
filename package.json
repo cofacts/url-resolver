@@ -7,7 +7,7 @@
     "start": "npm run compile && node index.js",
     "lint": "eslint index.js docker-test.js src/",
     "lint:fix": "eslint --fix .",
-    "test": "jest",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "compile": "grpc_tools_node_protoc --proto_path=src/typeDefs --js_out=import_style=commonjs,binary:src/lib src/typeDefs/resolve_error.proto"
   },
   "author": "MrOrz",
@@ -34,7 +34,8 @@
     "eslint-plugin-node": "^11.0.0",
     "eslint-plugin-prettier": "^3.0.0",
     "grpc-tools": "^1.8.0",
-    "jest": "^23.6.0",
+    "jest": "^30.5.2",
+    "jest-environment-jsdom": "^30.5.2",
     "prettier": "^1.14.2"
   },
   "engines": {
@@ -46,9 +47,6 @@
       "/node_modules/",
       "/__fixtures__/",
       "_pb\\.js$"
-    ],
-    "moduleNameMapper": {
-      "^request-filtering-agent$": "<rootDir>/test/requestFilteringAgent.js"
-    }
+    ]
   }
 }

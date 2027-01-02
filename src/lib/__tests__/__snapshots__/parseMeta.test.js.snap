@@ -1,4 +1,4 @@
-// Jest Snapshot v1, https://goo.gl/fbAQLP
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
 exports[`parseMeta parses metadata: http://ezp9.com/p128163.asp 1`] = `
 ScrapeResult {
@@ -81,13 +81,13 @@ exports[`parseMeta parses metadata: http://www.setn.com/News.aspx?NewsID=122876 
 exports[`parseMeta parses metadata: https://jerrynest.io/line-girl/ 1`] = `
 ScrapeResult {
   "canonical": "https://jerrynest.io/line-girl/",
-  "html": "<blockquote class=\\"wp-embedded-content\\"><a href=\\"https://jerrynest.io/line-girl/\\">分享就免費送貼圖主題、18 禁影片？透過文本分析了解 Line@ 機器人酒店攬客手法</a></blockquote>
+  "html": "<blockquote class="wp-embedded-content"><a href="https://jerrynest.io/line-girl/">分享就免費送貼圖主題、18 禁影片？透過文本分析了解 Line@ 機器人酒店攬客手法</a></blockquote>
 <script type='text/javascript'>
 <!--//--><![CDATA[//><!--
 		/*! This file is auto-generated */
-		!function(d,l){\\"use strict\\";var e=!1,o=!1;if(l.querySelector)if(d.addEventListener)e=!0;if(d.wp=d.wp||{},!d.wp.receiveEmbedMessage)if(d.wp.receiveEmbedMessage=function(e){var t=e.data;if(t)if(t.secret||t.message||t.value)if(!/[^a-zA-Z0-9]/.test(t.secret)){var r,a,i,s,n,o=l.querySelectorAll('iframe[data-secret=\\"'+t.secret+'\\"]'),c=l.querySelectorAll('blockquote[data-secret=\\"'+t.secret+'\\"]');for(r=0;r<c.length;r++)c[r].style.display=\\"none\\";for(r=0;r<o.length;r++)if(a=o[r],e.source===a.contentWindow){if(a.removeAttribute(\\"style\\"),\\"height\\"===t.message){if(1e3<(i=parseInt(t.value,10)))i=1e3;else if(~~i<200)i=200;a.height=i}if(\\"link\\"===t.message)if(s=l.createElement(\\"a\\"),n=l.createElement(\\"a\\"),s.href=a.getAttribute(\\"src\\"),n.href=t.value,n.host===s.host)if(l.activeElement===a)d.top.location.href=t.value}}},e)d.addEventListener(\\"message\\",d.wp.receiveEmbedMessage,!1),l.addEventListener(\\"DOMContentLoaded\\",t,!1),d.addEventListener(\\"load\\",t,!1);function t(){if(!o){o=!0;var e,t,r,a,i=-1!==navigator.appVersion.indexOf(\\"MSIE 10\\"),s=!!navigator.userAgent.match(/Trident.*rv:11\\\\./),n=l.querySelectorAll(\\"iframe.wp-embedded-content\\");for(t=0;t<n.length;t++){if(!(r=n[t]).getAttribute(\\"data-secret\\"))a=Math.random().toString(36).substr(2,10),r.src+=\\"#?secret=\\"+a,r.setAttribute(\\"data-secret\\",a);if(i||s)(e=r.cloneNode(!0)).removeAttribute(\\"security\\"),r.parentNode.replaceChild(e,r)}}}}(window,document);
+		!function(d,l){"use strict";var e=!1,o=!1;if(l.querySelector)if(d.addEventListener)e=!0;if(d.wp=d.wp||{},!d.wp.receiveEmbedMessage)if(d.wp.receiveEmbedMessage=function(e){var t=e.data;if(t)if(t.secret||t.message||t.value)if(!/[^a-zA-Z0-9]/.test(t.secret)){var r,a,i,s,n,o=l.querySelectorAll('iframe[data-secret="'+t.secret+'"]'),c=l.querySelectorAll('blockquote[data-secret="'+t.secret+'"]');for(r=0;r<c.length;r++)c[r].style.display="none";for(r=0;r<o.length;r++)if(a=o[r],e.source===a.contentWindow){if(a.removeAttribute("style"),"height"===t.message){if(1e3<(i=parseInt(t.value,10)))i=1e3;else if(~~i<200)i=200;a.height=i}if("link"===t.message)if(s=l.createElement("a"),n=l.createElement("a"),s.href=a.getAttribute("src"),n.href=t.value,n.host===s.host)if(l.activeElement===a)d.top.location.href=t.value}}},e)d.addEventListener("message",d.wp.receiveEmbedMessage,!1),l.addEventListener("DOMContentLoaded",t,!1),d.addEventListener("load",t,!1);function t(){if(!o){o=!0;var e,t,r,a,i=-1!==navigator.appVersion.indexOf("MSIE 10"),s=!!navigator.userAgent.match(/Trident.*rv:11\\./),n=l.querySelectorAll("iframe.wp-embedded-content");for(t=0;t<n.length;t++){if(!(r=n[t]).getAttribute("data-secret"))a=Math.random().toString(36).substr(2,10),r.src+="#?secret="+a,r.setAttribute("data-secret",a);if(i||s)(e=r.cloneNode(!0)).removeAttribute("security"),r.parentNode.replaceChild(e,r)}}}}(window,document);
 //--><!]]>
-</script><iframe sandbox=\\"allow-scripts\\" security=\\"restricted\\" src=\\"https://jerrynest.io/line-girl/embed/\\" width=\\"600\\" height=\\"338\\" title=\\"分享就免費送貼圖主題、18 禁影片？透過文本分析了解 Line@ 機器人酒店攬客手法 — 傑瑞窩在這\\" frameborder=\\"0\\" marginwidth=\\"0\\" marginheight=\\"0\\" scrolling=\\"no\\" class=\\"wp-embedded-content\\"></iframe>",
+</script><iframe sandbox="allow-scripts" security="restricted" src="https://jerrynest.io/line-girl/embed/" width="600" height="338" title="分享就免費送貼圖主題、18 禁影片？透過文本分析了解 Line@ 機器人酒店攬客手法 — 傑瑞窩在這" frameborder="0" marginwidth="0" marginheight="0" scrolling="no" class="wp-embedded-content"></iframe>",
   "status": undefined,
   "summary": "免錢的最貴，不知道大家有沒有在 Line 收過加好友送貼圖的訊息呢？有時候可能是可愛的史努比貼圖、限時免費的佈景主題，或是讓你血脈噴張的最新謎片 (?)，但不論是哪種形式，都是想要你加好友並分享該則訊息，幫他宣傳活動 千萬要當心呀，你加入的可能是有心人士準備的釣魚帳號！",
   "title": "分享就免費送貼圖主題、18 禁影片？透過文本分析了解 Line@ 機器人酒店攬客手法",
@@ -143,7 +143,7 @@ exports[`parseMeta parses metadata: https://m.facebook.com/story.php?story_fbid=
 exports[`parseMeta parses metadata: https://m.youtube.com/watch?v=e0cG7WF4VZA&ebc=ANyPxKrMjbfAYDfGRr8qVnLLqmCaaOZl-qc4EXr2cAHVWlXA3n5QZ08xc51zxc7_juyJ45v_QCvHijXUfRGPdjO6UC0n5VWnMw&feature=emb_rel_end 1`] = `
 ScrapeResult {
   "canonical": "https://www.youtube.com/watch?v=e0cG7WF4VZA",
-  "html": "<iframe width=\\"480\\" height=\\"270\\" src=\\"https://www.youtube.com/embed/e0cG7WF4VZA?feature=oembed\\" frameborder=\\"0\\" allow=\\"accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture\\" allowfullscreen></iframe>",
+  "html": "<iframe width="480" height="270" src="https://www.youtube.com/embed/e0cG7WF4VZA?feature=oembed" frameborder="0" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>",
   "status": undefined,
   "summary": "歡迎免費訂閱：https://www.youtube.com/channel/UCnepCuk2T3qGv0CajAI882w?view_as=subscriber 關注老年生活，享受幸福人生。中老年講堂專注於中老年人的情感和健康問題。您可以免費訂閱我們的頻道，同時點亮小鈴鐺，及時接收影片更新提醒。您的支持是我們...",
   "title": "長期5點起床，比熬夜更加可怕，讓人意想不到！【中老年講堂】",
@@ -182,12 +182,12 @@ exports[`parseMeta parses metadata: https://news.tvbs.com.tw/local/382040 incomp
 exports[`parseMeta parses metadata: https://pansci.asia/archives/105551 1`] = `
 ScrapeResult {
   "canonical": "https://pansci.asia/archives/105551",
-  "html": "<blockquote class=\\"wp-embedded-content\\"><a href=\\"https://pansci.asia/archives/105551\\">菸草致癌研究風雲：科學家與菸草商的鬥智—《p53：破解癌症密碼的基因》</a></blockquote>
+  "html": "<blockquote class="wp-embedded-content"><a href="https://pansci.asia/archives/105551">菸草致癌研究風雲：科學家與菸草商的鬥智—《p53：破解癌症密碼的基因》</a></blockquote>
 <script type='text/javascript'>
 <!--//--><![CDATA[//><!--
-		!function(a,b){\\"use strict\\";function c(){if(!e){e=!0;var a,c,d,f,g=-1!==navigator.appVersion.indexOf(\\"MSIE 10\\"),h=!!navigator.userAgent.match(/Trident.*rv:11\\\\./),i=b.querySelectorAll(\\"iframe.wp-embedded-content\\");for(c=0;c<i.length;c++){if(d=i[c],!d.getAttribute(\\"data-secret\\"))f=Math.random().toString(36).substr(2,10),d.src+=\\"#?secret=\\"+f,d.setAttribute(\\"data-secret\\",f);if(g||h)a=d.cloneNode(!0),a.removeAttribute(\\"security\\"),d.parentNode.replaceChild(a,d)}}}var d=!1,e=!1;if(b.querySelector)if(a.addEventListener)d=!0;if(a.wp=a.wp||{},!a.wp.receiveEmbedMessage)if(a.wp.receiveEmbedMessage=function(c){var d=c.data;if(d)if(d.secret||d.message||d.value)if(!/[^a-zA-Z0-9]/.test(d.secret)){var e,f,g,h,i,j=b.querySelectorAll('iframe[data-secret=\\"'+d.secret+'\\"]'),k=b.querySelectorAll('blockquote[data-secret=\\"'+d.secret+'\\"]');for(e=0;e<k.length;e++)k[e].style.display=\\"none\\";for(e=0;e<j.length;e++)if(f=j[e],c.source===f.contentWindow){if(f.removeAttribute(\\"style\\"),\\"height\\"===d.message){if(g=parseInt(d.value,10),g>1e3)g=1e3;else if(~~g<200)g=200;f.height=g}if(\\"link\\"===d.message)if(h=b.createElement(\\"a\\"),i=b.createElement(\\"a\\"),h.href=f.getAttribute(\\"src\\"),i.href=d.value,i.host===h.host)if(b.activeElement===f)a.top.location.href=d.value}else;}},d)a.addEventListener(\\"message\\",a.wp.receiveEmbedMessage,!1),b.addEventListener(\\"DOMContentLoaded\\",c,!1),a.addEventListener(\\"load\\",c,!1)}(window,document);
+		!function(a,b){"use strict";function c(){if(!e){e=!0;var a,c,d,f,g=-1!==navigator.appVersion.indexOf("MSIE 10"),h=!!navigator.userAgent.match(/Trident.*rv:11\\./),i=b.querySelectorAll("iframe.wp-embedded-content");for(c=0;c<i.length;c++){if(d=i[c],!d.getAttribute("data-secret"))f=Math.random().toString(36).substr(2,10),d.src+="#?secret="+f,d.setAttribute("data-secret",f);if(g||h)a=d.cloneNode(!0),a.removeAttribute("security"),d.parentNode.replaceChild(a,d)}}}var d=!1,e=!1;if(b.querySelector)if(a.addEventListener)d=!0;if(a.wp=a.wp||{},!a.wp.receiveEmbedMessage)if(a.wp.receiveEmbedMessage=function(c){var d=c.data;if(d)if(d.secret||d.message||d.value)if(!/[^a-zA-Z0-9]/.test(d.secret)){var e,f,g,h,i,j=b.querySelectorAll('iframe[data-secret="'+d.secret+'"]'),k=b.querySelectorAll('blockquote[data-secret="'+d.secret+'"]');for(e=0;e<k.length;e++)k[e].style.display="none";for(e=0;e<j.length;e++)if(f=j[e],c.source===f.contentWindow){if(f.removeAttribute("style"),"height"===d.message){if(g=parseInt(d.value,10),g>1e3)g=1e3;else if(~~g<200)g=200;f.height=g}if("link"===d.message)if(h=b.createElement("a"),i=b.createElement("a"),h.href=f.getAttribute("src"),i.href=d.value,i.host===h.host)if(b.activeElement===f)a.top.location.href=d.value}else;}},d)a.addEventListener("message",a.wp.receiveEmbedMessage,!1),b.addEventListener("DOMContentLoaded",c,!1),a.addEventListener("load",c,!1)}(window,document);
 //--><!]]>
-</script><iframe sandbox=\\"allow-scripts\\" security=\\"restricted\\" src=\\"https://pansci.asia/archives/105551/embed\\" width=\\"600\\" height=\\"338\\" title=\\"“菸草致癌研究風雲：科學家與菸草商的鬥智—《p53：破解癌症密碼的基因》” — PanSci 泛科學\\" frameborder=\\"0\\" marginwidth=\\"0\\" marginheight=\\"0\\" scrolling=\\"no\\" class=\\"wp-embedded-content\\"></iframe>",
+</script><iframe sandbox="allow-scripts" security="restricted" src="https://pansci.asia/archives/105551/embed" width="600" height="338" title="“菸草致癌研究風雲：科學家與菸草商的鬥智—《p53：破解癌症密碼的基因》” — PanSci 泛科學" frameborder="0" marginwidth="0" marginheight="0" scrolling="no" class="wp-embedded-content"></iframe>",
   "status": undefined,
   "summary": "菸草中有種名為 BaP 的成分會導致肺癌，在尚未確認他們直接相關之前，科學家們將 BaP 的轉化物 BPDE 植入各式動物細胞，並且觀察它與細胞基因的變化，隨後發現 p53 基因因此出現突變，進而成為了菸草致癌的確切證據。",
   "title": "菸草致癌研究風雲：科學家與菸草商的鬥智—《p53：破解癌症密碼的基因》",
@@ -509,7 +509,7 @@ exports[`parseMeta parses metadata: https://www.thenewslens.com/feature/timefort
 exports[`parseMeta parses metadata: https://www.youtube.com/watch?v=gXC6LHkUPnE 1`] = `
 ScrapeResult {
   "canonical": "https://www.youtube.com/watch?v=gXC6LHkUPnE",
-  "html": "<iframe width=\\"480\\" height=\\"270\\" src=\\"https://www.youtube.com/embed/gXC6LHkUPnE?feature=oembed\\" frameborder=\\"0\\" allow=\\"accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture\\" allowfullscreen></iframe>",
+  "html": "<iframe width="480" height="270" src="https://www.youtube.com/embed/gXC6LHkUPnE?feature=oembed" frameborder="0" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>",
   "status": undefined,
   "summary": "你可能知道你體內的大多數組織定期用新細胞替換它們的細胞。不同的器官需要自己的時間來完全更新。有些組織則根本不會替換它們的細胞。但你有沒有想過你身體死去的細胞最終會在哪裡？ 日本細胞生物學家大隅良典博士花了數年時間研究人體細胞如何清除它們的廢棄物。如果體內自噬過程不能正常運作，人就會罹患第2型糖尿病、帕金森氏症，還...",
   "title": "一日飢餓秘密獲得諾貝爾獎",
@@ -522,10 +522,10 @@ exports[`parseMeta parses metadata: https://www.youtube.com/watch?v=gXC6LHkUPnE 
 exports[`parseMeta parses metadata: https://youtu.be/iuACGKBeuZA 1`] = `
 ScrapeResult {
   "canonical": "https://www.youtube.com/watch?v=iuACGKBeuZA",
-  "html": "<iframe width=\\"480\\" height=\\"270\\" src=\\"https://www.youtube.com/embed/iuACGKBeuZA?feature=oembed\\" frameborder=\\"0\\" allow=\\"accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture\\" allowfullscreen></iframe>",
+  "html": "<iframe width="480" height="270" src="https://www.youtube.com/embed/iuACGKBeuZA?feature=oembed" frameborder="0" allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>",
   "status": undefined,
   "summary": "內政部推亡故親屬保單清查一站通 上線1年半理賠555億內政部戶政司今天表示， 2016年9月起，民眾到戶政事務所辦理親屬死亡登記時，可同時免費申請亡故者保險理賠查詢服務，服務上線1年半來，已經受理 超過16萬件，理賠金額推估達555億元。 內政部表示，許多民眾投保壽險或意外險，不一定會告知家屬， 當發生突發意外不...",
-  "title": "分享一則，\\"戶政事務所\\"較少為人知道的一項服務， 但卻讓人值得稱許！",
+  "title": "分享一則，"戶政事務所"較少為人知道的一項服務， 但卻讓人值得稱許！",
   "topImageUrl": "https://i.ytimg.com/vi/iuACGKBeuZA/hqdefault.jpg",
 }
 `;
