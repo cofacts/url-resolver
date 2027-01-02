@@ -170,11 +170,8 @@ function resolveUrls(call) {
           }
         }
 
-        // YouTube can withhold the title and description from CofactsBot,
-        // and its page description is always the site blurb, so every
-        // YouTube video takes its title from oEmbed and goes through the
-        // browser for the description, including Shorts, whose og:title and
-        // image make the metadata look complete.
+        // YouTube can withhold the title from CofactsBot, so every video takes
+        // its title from oEmbed.
         const videoId = isYouTubeUrl(targetUrl) ? getVideoId(targetUrl) : null;
         // Runs alongside the scrape; it resolves to null on any failure.
         const youtubeTitlePromise = videoId
@@ -188,15 +185,18 @@ function resolveUrls(call) {
         const isFacebook = isFacebookUrl(targetUrl);
         const pageTitle = fetchResult.title;
         let scraped;
-        if (videoId) {
-          // A failed scrape leaves the title to oEmbed or the page metadata.
+        if (fetchResult.isIncomplete && !isGone && !isFacebook) {
           try {
             scraped = await limit(() => {
               if (isCancelled()) return null;
               return scrape(targetUrl, { signal });
             });
+            if (isCancelled()) return;
+            fetchResult.merge(scraped);
           } catch (e) {
             if (isCancelled()) return;
+            // A video may still have a title from oEmbed or the page metadata.
+            if (!videoId) throw e;
             // eslint-disable-next-line no-console
             console.error('[scrape] YouTube', targetUrl, e);
             // The metadata fetch may have got a 200. Report the status of the
@@ -204,19 +204,6 @@ function resolveUrls(call) {
             // video without a description.
             if (e.status) fetchResult.status = e.status;
           }
-          if (isCancelled()) return;
-          if (scraped) fetchResult.merge(scraped);
-          // Only the scraped description is matched to the video ID; the page
-          // metadata can carry the site blurb even when every field is set,
-          // and merge() keeps the longer summary.
-          fetchResult.summary = scraped ? scraped.summary : '';
-        } else if (fetchResult.isIncomplete && !isGone && !isFacebook) {
-          const scrapedResult = await limit(() => {
-            if (isCancelled()) return null;
-            return scrape(targetUrl, { signal });
-          });
-          if (isCancelled() || !scrapedResult) return;
-          fetchResult.merge(scrapedResult);
         }
 
         if (videoId) {
@@ -236,6 +223,7 @@ function resolveUrls(call) {
             throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
           }
           fetchResult.title = title;
+          fetchResult.summary = fetchResult.summary || '';
           // A degraded page can carry a generic og:image, which merge() keeps.
           fetchResult.topImageUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
         }
