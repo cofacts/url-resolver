@@ -210,3 +210,167 @@ describe('Facebook metadata', () => {
     ).rejects.toThrow('aborted');
   });
 });
+
+describe('YouTube video', () => {
+  const ID = 'WcKRv6YUHd0';
+  const WATCH = `https://www.youtube.com/watch?v=${ID}`;
+  const login = {
+    status: 'LOGIN_REQUIRED',
+    reason: '登入帳戶以確認你不是機器人',
+  };
+  const complete = {
+    videoId: ID,
+    title: '標題',
+    shortDescription: ' About it\n',
+  };
+  const page = (videoDetails, { head = '', ...player } = {}) =>
+    `<head><title> - YouTube</title><meta name="description" content="site blurb"><meta property="og:image" content="https://www.youtube.com/logo.png">${head}</head><script>var ytInitialPlayerResponse = ${JSON.stringify(
+      { ...player, videoDetails }
+    )};</script>`;
+  let info;
+  const logged = () =>
+    info.mock.calls
+      .filter(([label]) => label === '[scrape] served YouTube page')
+      .map(([, json]) => JSON.parse(json));
+
+  beforeEach(() => {
+    fetch.mockReset();
+    info = jest.spyOn(console, 'info').mockImplementation(() => {});
+  });
+  afterEach(() => info.mockRestore());
+
+  it('reads the title and description with a single page request', async () => {
+    const html = page(complete);
+    fetch.mockResolvedValueOnce(response(WATCH, html));
+    const result = await fetchAndParseMeta(WATCH);
+
+    expect(result).toMatchObject({
+      canonical: WATCH,
+      title: '標題',
+      summary: 'About it',
+      topImageUrl: `https://i.ytimg.com/vi/${ID}/hqdefault.jpg`,
+      html,
+      status: 200,
+    });
+    expect(result.isIncomplete).toBe(false);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0][1].headers['Accept-Language']).toBe(
+      'zh-TW,zh;q=0.9'
+    );
+    expect(logged()).toEqual([]);
+    expect(info).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[GET\] .* \(no browser\)$/)
+    );
+  });
+
+  it('keeps the canonical of a Short', async () => {
+    const short = `https://www.youtube.com/shorts/${ID}`;
+    fetch.mockResolvedValueOnce(response(short, page(complete)));
+    expect(await fetchAndParseMeta(short)).toMatchObject({
+      canonical: short,
+      summary: 'About it',
+    });
+  });
+
+  it('reads the page even when its oEmbed request fails', async () => {
+    fetch
+      .mockResolvedValueOnce(
+        response(
+          WATCH,
+          page(complete, {
+            head:
+              '<link type="application/json+oembed" href="https://www.youtube.com/oembed?x">',
+          })
+        )
+      )
+      .mockRejectedValueOnce(new Error('oEmbed is down'));
+    const result = await fetchAndParseMeta(WATCH);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result).toMatchObject({ canonical: WATCH, summary: 'About it' });
+  });
+
+  it('accepts a video without a description', async () => {
+    fetch.mockResolvedValueOnce(
+      response(WATCH, page({ ...complete, shortDescription: '' }))
+    );
+    const result = await fetchAndParseMeta(WATCH);
+    expect(result.summary).toBe('');
+    expect(result.isIncomplete).toBe(false);
+    expect(logged()).toEqual([
+      {
+        url: WATCH,
+        fallback: false,
+        httpStatus: 200,
+        title: 'ok',
+        description: 'empty',
+        playability: null,
+        reason: null,
+      },
+    ]);
+  });
+
+  it.each([
+    ['lacks the title', { ...complete, title: undefined }],
+    ['lacks the description', { ...complete, shortDescription: undefined }],
+    ['is about another video', { ...complete, videoId: 'CC-Eg2vK5gw' }],
+  ])(
+    'leaves the result to the browser when the page %s',
+    async (_, details) => {
+      fetch.mockResolvedValueOnce(response(WATCH, page(details)));
+      const result = await fetchAndParseMeta(WATCH);
+      expect(result.summary).toBeUndefined();
+      expect(result.isIncomplete).toBe(true);
+    }
+  );
+
+  it('logs a bot check and the missing fields', async () => {
+    fetch.mockResolvedValueOnce(
+      response(WATCH, page({ videoId: ID }, { playabilityStatus: login }))
+    );
+    await fetchAndParseMeta(WATCH);
+    expect(logged()).toEqual([
+      {
+        url: WATCH,
+        fallback: true,
+        httpStatus: 200,
+        title: 'missing',
+        description: 'missing',
+        playability: login.status,
+        reason: login.reason,
+      },
+    ]);
+  });
+
+  it('rejects and logs the status when rate limited', async () => {
+    fetch.mockResolvedValueOnce(response(WATCH, page(complete), 429));
+    await expect(fetchAndParseMeta(WATCH)).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(logged()).toEqual([{ url: WATCH, fallback: true, httpStatus: 429 }]);
+  });
+
+  it('does not read the page when cancelled', async () => {
+    const controller = new global.AbortController();
+    const { signal } = controller;
+    fetch.mockImplementationOnce(async () => ({
+      ...response(WATCH, ''),
+      arrayBuffer: async () => {
+        controller.abort();
+        throw new Error('The user aborted a request.');
+      },
+    }));
+    await expect(fetchAndParseMeta(WATCH, { signal })).rejects.toThrow(
+      'aborted'
+    );
+    expect(fetch.mock.calls[0][1].signal).toBe(signal);
+    expect(logged()).toEqual([]);
+  });
+
+  it('keeps the page metadata of channels and other sites', async () => {
+    const channel = 'https://www.youtube.com/@YouTube';
+    fetch.mockResolvedValueOnce(response(channel, page(complete)));
+    expect((await fetchAndParseMeta(channel)).summary).toBe('site blurb');
+    expect(fetch.mock.calls[0][1].headers).not.toHaveProperty(
+      'Accept-Language'
+    );
+  });
+});

@@ -841,7 +841,6 @@ describe('target resolution through resolveUrls', () => {
       new ScrapeResult({
         canonical: video,
         title: ' - YouTube',
-        summary: 'site blurb',
         status: 200,
       });
 
@@ -893,11 +892,31 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
+    it('reports the status of an error page over that of the metadata', async () => {
+      fetchAndParseMeta.mockResolvedValue(
+        Object.assign(placeholderPage(), { status: 200 })
+      );
+      scrape.mockRejectedValue(
+        Object.assign(new Error('YouTube responded with 429'), { status: 429 })
+      );
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'oEmbed title',
+          summary: '',
+          status: 429,
+          successfully_resolved: true,
+        })
+      );
+    });
+
     it('opens a short link to a YouTube Music track as the video', async () => {
       unshorten.mockResolvedValue({
         url: 'https://music.youtube.com/watch?v=CC-Eg2vK5gw&si=x',
         status: 200,
       });
+      fetchAndParseMeta.mockResolvedValue(placeholderPage());
       await resolveUrls(makeCall('https://bit.ly/song'));
       expect(fetchAndParseMeta).toHaveBeenCalledWith(video, {
         signal: expect.any(global.AbortSignal),
@@ -958,8 +977,39 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
-    it('scrapes a Short with complete metadata for its description', async () => {
+    it('does not scrape a video whose page was read', async () => {
+      fetchAndParseMeta.mockResolvedValue(
+        new ScrapeResult({
+          canonical: video,
+          title: 'Served title',
+          summary: '',
+          topImageUrl: 'https://i.ytimg.com/vi/CC-Eg2vK5gw/hqdefault.jpg',
+          status: 200,
+        })
+      );
+      const call = makeCall(video);
+      await resolveUrls(call);
+      expect(scrape).not.toHaveBeenCalled();
+      expect(call.write).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'oEmbed title',
+          summary: '',
+          status: 200,
+          successfully_resolved: true,
+        })
+      );
+    });
+
+    it('scrapes a Short whose description is missing', async () => {
       unshorten.mockResolvedValue({ url: short, status: 200 });
+      fetchAndParseMeta.mockResolvedValue(
+        new ScrapeResult({
+          canonical: short,
+          title: 'Short title',
+          topImageUrl: 'image',
+          status: 200,
+        })
+      );
       scrape.mockResolvedValue(
         new ScrapeResult({ canonical: short, title: 't', summary: '' })
       );
@@ -976,14 +1026,13 @@ describe('target resolution through resolveUrls', () => {
       );
     });
 
-    it("keeps a Short's title but not its unverified page summary when the scrape fails", async () => {
+    it("keeps a Short's title when the scrape fails", async () => {
       unshorten.mockResolvedValue({ url: short, status: 200 });
       readYouTubeTitle.mockResolvedValue(null);
       fetchAndParseMeta.mockResolvedValue(
         new ScrapeResult({
           canonical: short,
           title: 'Short title',
-          summary: 'site blurb',
           topImageUrl: 'https://i.ytimg.com/vi/WcKRv6YUHd0/oar2.jpg',
           status: 200,
         })

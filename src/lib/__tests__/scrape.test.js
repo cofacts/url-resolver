@@ -330,6 +330,84 @@ describe('scrape request interception', () => {
   });
 });
 
+describe('scrape of a YouTube video', () => {
+  const ID = 'WcKRv6YUHd0';
+  const WATCH = `https://www.youtube.com/watch?v=${ID}`;
+  let page;
+  let browser;
+
+  beforeEach(() => {
+    jest.resetModules();
+    page = {
+      setRequestInterception: jest.fn().mockResolvedValue(),
+      setUserAgent: jest.fn().mockResolvedValue(),
+      setBypassCSP: jest.fn().mockResolvedValue(),
+      setExtraHTTPHeaders: jest.fn().mockResolvedValue(),
+      on: jest.fn(),
+      goto: jest.fn().mockResolvedValue({
+        headers: () => ({ 'content-type': 'text/html' }),
+        status: () => 200,
+      }),
+      content: jest.fn().mockResolvedValue('<html></html>'),
+      setJavaScriptEnabled: jest.fn().mockResolvedValue(),
+      reload: jest.fn().mockResolvedValue(),
+      setContent: jest.fn().mockResolvedValue(),
+      waitForNavigation: jest.fn().mockResolvedValue(),
+      evaluate: jest
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(WATCH)
+        .mockResolvedValueOnce('https://image.test/img.jpg')
+        .mockResolvedValueOnce({ title: 'Rendered', textContent: 'Body' }),
+      close: jest.fn().mockResolvedValue(),
+    };
+    browser = {
+      newPage: jest.fn().mockResolvedValue(page),
+      userAgent: jest.fn().mockResolvedValue('HeadlessChrome/148'),
+      on: jest.fn(),
+    };
+    require('../launchOrConnect').mockReturnValue(Promise.resolve(browser));
+  });
+
+  describe('when the browser gets a response', () => {
+    const mainFrame = {};
+    // Emits the responses while loading, then times out: page.goto() rejects
+    // and never returns the page's response.
+    const respondThenTimeOut = responses => {
+      const { TimeoutError } = require('puppeteer');
+      page.mainFrame = () => mainFrame;
+      page.goto.mockImplementation(async () => {
+        const [, onResponse] = page.on.mock.calls.find(
+          ([event]) => event === 'response'
+        );
+        responses.forEach(([status, frame = mainFrame, isNavigation = true]) =>
+          onResponse({
+            status: () => status,
+            frame: () => frame,
+            request: () => ({ isNavigationRequest: () => isNavigation }),
+          })
+        );
+        throw new TimeoutError('5000 ms exceeded');
+      });
+    };
+
+    it('fails on an error page, even one that never finishes loading', async () => {
+      respondThenTimeOut([[302], [429]]);
+      const error = await require('../scrape')(WATCH).catch(e => e);
+      expect(error.message).toContain('429');
+      expect(error.status).toBe(429);
+      expect(page.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores errors of frames and other resources', async () => {
+      respondThenTimeOut([[200], [403, {}], [404, mainFrame, false]]);
+      expect((await require('../scrape')(WATCH)).title).toBe('Rendered');
+    });
+  });
+});
+
 describe('scrape backend lifecycle', () => {
   const ORIGINAL_ENV = process.env;
   let launchOrConnect;

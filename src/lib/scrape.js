@@ -210,6 +210,17 @@ async function scrapePage(url, page, signal) {
   });
 
   let response;
+  // page.goto() returns no response when it times out, so keep the status of
+  // the page itself (not its frames) as soon as it arrives.
+  let pageStatus;
+  page.on('response', res => {
+    if (
+      res.request().isNavigationRequest() &&
+      res.frame() === page.mainFrame()
+    ) {
+      pageStatus = res.status();
+    }
+  });
 
   const startTime = Date.now();
   try {
@@ -241,6 +252,18 @@ async function scrapePage(url, page, signal) {
         // unkown error, directly return
         throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR, e);
     }
+  }
+  // Only video pages have a description, matched to the video ID.
+  // music.youtube.com tracks are rewritten to www.youtube.com by normalize().
+  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
+  if (videoId && pageStatus >= 400) {
+    // e.g. 429: the error page's text would pass for the video's description.
+    const error = new ResolveError(
+      ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR,
+      new Error(`YouTube responded with ${pageStatus}`)
+    );
+    error.status = pageStatus;
+    throw error;
   }
   if (response) {
     const contentType = response.headers()['content-type'];
@@ -474,9 +497,6 @@ async function scrapePage(url, page, signal) {
     throw new ResolveError(ResolveErrorEnum.UNKNOWN_SCRAPE_ERROR);
   }
 
-  // Only a video page has a description, matched to its video ID.
-  // music.youtube.com tracks are rewritten to www.youtube.com by normalize().
-  const videoId = isYouTubeUrl(url) ? getVideoId(url) : null;
   const youtubeDescription = videoId
     ? readYouTubeDescription(html, videoId)
     : null;
