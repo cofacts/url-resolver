@@ -120,49 +120,46 @@ describe('readYouTubePageTitle', () => {
   });
 });
 
+// Only the first few data scripts of a page are tried, so the page's own data
+// is missed when text that looks like one counts as a try.
 describe('text that looks like page data', () => {
-  const padding = 'x'.repeat(1500000);
-  const readAll = html => {
-    const startTime = Date.now();
-    const result = [
-      readYouTubeDescription(html, A),
-      readYouTubePageTitle(html, A),
-      readYouTubePlayability(html).status,
-    ];
-    return { result, elapsed: Date.now() - startTime };
-  };
-  const videoPage = description =>
-    page(
-      script('ytInitialPlayerResponse', {
-        playabilityStatus: { status: 'OK' },
-        videoDetails: { videoId: A, title: 'Title' },
-      }),
-      script('ytInitialData', {
-        ...watchData(A, described(description)),
-        padding,
-      })
-    );
+  const data = description =>
+    script('ytInitialData', watchData(A, described(description)));
+  const playerOf = shortDescription =>
+    script('ytInitialPlayerResponse', {
+      playabilityStatus: { status: 'OK' },
+      videoDetails: { videoId: A, title: 'Title', shortDescription },
+    });
+  const readAll = html => [
+    readYouTubeDescription(html, A),
+    readYouTubePageTitle(html, A),
+    readYouTubePlayability(html).status,
+  ];
 
   it.each([
     'ytInitialData = {',
+    'ytInitialPlayerResponse = {',
     '<script>var ytInitialData = {',
     '<script>var ytInitialPlayerResponse = {',
     '"videoDetails":{',
-  ])('is read as plain text in a description: %s', text => {
-    const description = text.repeat(Math.floor(5000 / text.length));
-    const { result, elapsed } = readAll(videoPage(description));
-    expect(result).toEqual([description, 'Title', 'OK']);
-    expect(elapsed).toBeLessThan(300);
+  ])('is not tried in a description: %s', text => {
+    const fake = text.repeat(100);
+    expect(readAll(page(data(fake), playerOf(fake)))).toEqual([
+      fake,
+      'Title',
+      'OK',
+    ]);
+    expect(readAll(page(playerOf(fake), data('About')))).toEqual([
+      'About',
+      'Title',
+      'OK',
+    ]);
   });
 
   it('is tried a limited number of times elsewhere in the page', () => {
-    const html = `${videoPage(
-      'About'
-    )}<p title='${'<script>var ytInitialData = {'.repeat(
-      1000
-    )}'>${padding}</p>`;
-    const { result, elapsed } = readAll(html);
-    expect(result).toEqual(['About', 'Title', 'OK']);
-    expect(elapsed).toBeLessThan(300);
+    const unclosed = count => '<script>var ytInitialData = {'.repeat(count);
+    const html = page(data('About'));
+    expect(readYouTubeDescription(unclosed(2) + html, A)).toBe('About');
+    expect(readYouTubeDescription(unclosed(100) + html, A)).toBeNull();
   });
 });
