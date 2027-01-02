@@ -33,44 +33,50 @@ function isFbWatch(url) {
 
 /**
  * @param {string} target URL to render through the Embedded Post endpoint
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<?string>} the embed HTML, or null when it cannot be read
  */
-async function fetchEmbedHtml(target) {
+async function fetchEmbedHtml(target, { signal } = {}) {
+  if (signal && signal.aborted) return null;
+
   const embed =
     'https://www.facebook.com/plugins/post.php?' +
     new URLSearchParams({ href: target, show_text: 'true' }).toString();
 
-  let res;
   const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
   try {
-    res = await fetch(embed, {
-      signal: controller.signal,
-      method: 'GET',
-      timeout: FETCH_TIMEOUT,
-      size: MAX_BODY_BYTES,
-      headers: {
-        'User-Agent': USER_AGENT,
-        Accept: 'text/html,application/xhtml+xml',
-      },
-      redirect: 'follow',
-      agent: safeAgent,
-    });
-  } catch (e) {
-    controller.abort();
-    return null;
-  }
+    let res;
+    try {
+      res = await fetch(embed, {
+        signal: controller.signal,
+        method: 'GET',
+        timeout: FETCH_TIMEOUT,
+        size: MAX_BODY_BYTES,
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        redirect: 'follow',
+        agent: safeAgent,
+      });
+    } catch (e) {
+      return null;
+    }
 
-  if (!res.ok) {
-    if (res.body) res.body.destroy();
-    controller.abort();
-    return null;
-  }
+    if (!res.ok) {
+      if (res.body) res.body.destroy();
+      return null;
+    }
 
-  try {
-    return await res.text();
-  } catch (e) {
-    return null;
+    try {
+      return await res.text();
+    } catch (e) {
+      return null;
+    }
   } finally {
+    if (signal) signal.removeEventListener('abort', onAbort);
     controller.abort();
   }
 }
@@ -250,11 +256,12 @@ function parseEmbedPost(html, url) {
  * post it renders.
  *
  * @param {string} url
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<{ unavailable: boolean, post: ?ScrapeResult }>} `post` is
  *   null when the embed failed, is unavailable, or holds no recognizable post
  */
-async function readFacebookEmbed(url) {
-  const html = await fetchEmbedHtml(url);
+async function readFacebookEmbed(url, { signal } = {}) {
+  const html = await fetchEmbedHtml(url, { signal });
   if (!html) return { unavailable: false, post: null };
   if (isUnavailable(html, url)) return { unavailable: true, post: null };
   return { unavailable: false, post: parseEmbedPost(html, url) };

@@ -85,10 +85,13 @@ function isPlaceholderTitle(title) {
 
 /**
  * @param {string} videoId
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<?string>} the video title from oEmbed, or null when the
  *   endpoint fails or rejects the video (removed or private)
  */
-async function readYouTubeTitle(videoId) {
+async function readYouTubeTitle(videoId, { signal } = {}) {
+  if (signal && signal.aborted) return null;
+
   const endpoint =
     'https://www.youtube.com/oembed?' +
     new URLSearchParams({
@@ -97,6 +100,8 @@ async function readYouTubeTitle(videoId) {
     }).toString();
 
   const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
   try {
     const res = await fetch(endpoint, {
       signal: controller.signal,
@@ -111,6 +116,7 @@ async function readYouTubeTitle(videoId) {
   } catch (e) {
     return null;
   } finally {
+    if (signal) signal.removeEventListener('abort', onAbort);
     controller.abort();
   }
 }

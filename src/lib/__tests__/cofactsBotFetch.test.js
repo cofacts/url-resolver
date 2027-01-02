@@ -41,4 +41,12 @@ describe('cofactsBotFetch', () => {
     expect((await res.arrayBuffer()).toString()).toBe('payload');
     expect(res.headers.get('content-type')).toBe('text/html');
   });
+
+  it('forwards signal when provided', async () => {
+    const controller = new global.AbortController();
+    fetch.mockResolvedValueOnce(makeRes());
+    await cofactsBotFetch(URL, { signal: controller.signal });
+
+    expect(fetch.mock.calls[0][1].signal).toBe(controller.signal);
+  });
 });

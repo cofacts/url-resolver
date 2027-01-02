@@ -284,6 +284,50 @@ describe('scrape request interception', () => {
       ResolveError
     );
   });
+
+  it('rejects immediately without launching browser when signal is already aborted', async () => {
+    process.env.BROWSER_BACKEND = 'cloudflare';
+    const controller = new global.AbortController();
+    controller.abort();
+    const scrape = require('../scrape');
+
+    await expect(
+      scrape('https://example.test/', { signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(launchOrConnect).not.toHaveBeenCalled();
+    expect(mockBrowser.newPage).not.toHaveBeenCalled();
+  });
+
+  it('closes the page, rejects, and skips rollbar.error when aborted mid-navigation', async () => {
+    const controller = new global.AbortController();
+    const rollbar = require('../rollbar');
+    const removeSpy = jest.spyOn(controller.signal, 'removeEventListener');
+    let rejectGoto;
+    mockPage.goto.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectGoto = reject;
+        })
+    );
+
+    const scrape = require('../scrape');
+    const promise = scrape('https://example.test/', {
+      signal: controller.signal,
+    });
+    for (let i = 0; i < 10 && !rejectGoto; i++) {
+      await new Promise(r => setImmediate(r));
+    }
+
+    controller.abort();
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    // Simulate Puppeteer rejecting the in-flight goto after page.close().
+    rejectGoto(new Error('Target closed'));
+    await new Promise(r => setImmediate(r));
+
+    expect(mockPage.close).toHaveBeenCalledTimes(1);
+    expect(rollbar.error).not.toHaveBeenCalled();
+    expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
 });
 
 describe('scrape backend lifecycle', () => {

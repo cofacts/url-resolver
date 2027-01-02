@@ -382,3 +382,40 @@ describe('intermediate mapped failures', () => {
     expect(fetch.mock.calls[1][1].signal.aborted).toBe(true);
   });
 });
+
+describe('abort signal', () => {
+  beforeEach(() => fetch.mockReset());
+
+  it('returns immediately without fetching when already aborted', async () => {
+    const controller = new global.AbortController();
+    controller.abort();
+    expect(await unshorten(URL, { signal: controller.signal })).toEqual({
+      url: URL,
+      status: 0,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('aborts the in-flight hop without https upgrade retry', async () => {
+    const controller = new global.AbortController();
+    const removeSpy = jest.spyOn(controller.signal, 'removeEventListener');
+    let seenSignal;
+    fetch.mockImplementation((url, opts) => {
+      seenSignal = opts.signal;
+      return new Promise((_, reject) => {
+        opts.signal.addEventListener('abort', () => {
+          const err = new Error('network timeout at: ' + url);
+          err.name = 'FetchError';
+          reject(err);
+        });
+      });
+    });
+
+    const promise = unshorten(URL, { signal: controller.signal });
+    controller.abort();
+    expect(seenSignal.aborted).toBe(true);
+    expect(await promise).toEqual({ url: URL, status: 0 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+});

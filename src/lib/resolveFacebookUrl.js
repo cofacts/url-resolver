@@ -180,10 +180,11 @@ function isPagePhoto(url) {
  * the CofactsBot UA) without the `photo.php` login redirect.
  *
  * @param {string} target the photo.php (or similar) URL to resolve
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<?string>} absolute post URL, or null when it cannot be read
  */
-async function recoverPostUrlViaEmbed(target) {
-  const html = await fetchEmbedHtml(target);
+async function recoverPostUrlViaEmbed(target, { signal } = {}) {
+  const html = await fetchEmbedHtml(target, { signal });
   if (!html) return null;
 
   const m = html.match(POST_LINK_RE);
@@ -258,10 +259,15 @@ function onWwwHost(url) {
  *
  * @param {string} resolved a Facebook redirect target (caller gates on isFacebookUrl)
  * @param {string} originalUrl original input, retained for fallback
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<string>} the resolved URL, or the input URL when no better
  *   URL can be found (so the caller still falls back to the generic path).
  */
-async function resolveFacebookUrl(resolved, originalUrl = resolved) {
+async function resolveFacebookUrl(
+  resolved,
+  originalUrl = resolved,
+  { signal } = {}
+) {
   const next = loginWallTarget(resolved);
   const target = next || resolved;
 
@@ -271,7 +277,7 @@ async function resolveFacebookUrl(resolved, originalUrl = resolved) {
   const needsEmbed =
     isSluglessPhoto(target) || isPagePhoto(target) || isFbWatch(target);
   if (needsEmbed) {
-    const recovered = await recoverPostUrlViaEmbed(target);
+    const recovered = await recoverPostUrlViaEmbed(target, { signal });
     if (recovered) return recovered;
   }
 

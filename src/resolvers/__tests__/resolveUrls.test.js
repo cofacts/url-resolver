@@ -215,7 +215,9 @@ describe('resolveUrls', () => {
         expect(fetchAndParseMeta).toHaveBeenCalledTimes(urls.length);
         // Only the failed URL needs the puppeteer fallback.
         expect(scrape).toHaveBeenCalledTimes(1);
-        expect(scrape).toHaveBeenCalledWith(`unshortened ${badUrl}`);
+        expect(scrape).toHaveBeenCalledWith(`unshortened ${badUrl}`, {
+          signal: expect.any(global.AbortSignal),
+        });
         expect(call.write).toHaveBeenCalledTimes(urls.length);
 
         // The URL still resolves successfully via puppeteer, despite the
@@ -624,9 +626,15 @@ describe('target resolution through resolveUrls', () => {
       const call = makeCall(input);
       await resolveUrls(call);
       expect(unshorten).toHaveBeenCalledTimes(1);
-      expect(unshorten).toHaveBeenCalledWith(normalized);
-      expect(resolveFacebookUrl).toHaveBeenCalledWith(login, normalized);
-      expect(fetchAndParseMeta).toHaveBeenCalledWith(post);
+      expect(unshorten).toHaveBeenCalledWith(normalized, {
+        signal: expect.any(global.AbortSignal),
+      });
+      expect(resolveFacebookUrl).toHaveBeenCalledWith(login, normalized, {
+        signal: expect.any(global.AbortSignal),
+      });
+      expect(fetchAndParseMeta).toHaveBeenCalledWith(post, {
+        signal: expect.any(global.AbortSignal),
+      });
       expect(scrape).not.toHaveBeenCalled();
       expect(call.write).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -644,7 +652,9 @@ describe('target resolution through resolveUrls', () => {
     const call = makeCall('https://example.com/short');
     await resolveUrls(call);
     expect(resolveFacebookUrl).not.toHaveBeenCalled();
-    expect(fetchAndParseMeta).toHaveBeenCalledWith(target);
+    expect(fetchAndParseMeta).toHaveBeenCalledWith(target, {
+      signal: expect.any(global.AbortSignal),
+    });
     expect(call.write).toHaveBeenCalledWith(
       expect.objectContaining({
         canonical: target,
@@ -659,8 +669,12 @@ describe('target resolution through resolveUrls', () => {
     resolveFacebookUrl.mockResolvedValue(input);
     const call = makeCall(input);
     await resolveUrls(call);
-    expect(resolveFacebookUrl).toHaveBeenCalledWith(login, input);
-    expect(fetchAndParseMeta).toHaveBeenCalledWith(input);
+    expect(resolveFacebookUrl).toHaveBeenCalledWith(login, input, {
+      signal: expect.any(global.AbortSignal),
+    });
+    expect(fetchAndParseMeta).toHaveBeenCalledWith(input, {
+      signal: expect.any(global.AbortSignal),
+    });
     expect(call.write).toHaveBeenCalledWith(
       expect.objectContaining({
         canonical: input,
@@ -678,7 +692,9 @@ describe('target resolution through resolveUrls', () => {
     readFacebookEmbed.mockResolvedValue({ unavailable: true, post: null });
     const call = makeCall(post);
     await resolveUrls(call);
-    expect(readFacebookEmbed).toHaveBeenCalledWith(post);
+    expect(readFacebookEmbed).toHaveBeenCalledWith(post, {
+      signal: expect.any(global.AbortSignal),
+    });
     expect(scrape).not.toHaveBeenCalled();
     expect(call.write).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -801,9 +817,15 @@ describe('target resolution through resolveUrls', () => {
     fetchAndParseMeta.mockResolvedValue(new ScrapeResult({ canonical: share }));
     const call = makeCall(share);
     await resolveUrls(call);
-    expect(resolveFacebookUrl).toHaveBeenCalledWith(share, share);
-    expect(fetchAndParseMeta).toHaveBeenCalledWith(share);
-    expect(readFacebookEmbed).toHaveBeenCalledWith(share);
+    expect(resolveFacebookUrl).toHaveBeenCalledWith(share, share, {
+      signal: expect.any(global.AbortSignal),
+    });
+    expect(fetchAndParseMeta).toHaveBeenCalledWith(share, {
+      signal: expect.any(global.AbortSignal),
+    });
+    expect(readFacebookEmbed).toHaveBeenCalledWith(share, {
+      signal: expect.any(global.AbortSignal),
+    });
     expect(scrape).not.toHaveBeenCalled();
     expect(call.write).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -840,8 +862,12 @@ describe('target resolution through resolveUrls', () => {
       fetchAndParseMeta.mockResolvedValue(placeholderPage());
       const call = makeCall('https://youtu.be/CC-Eg2vK5gw');
       await resolveUrls(call);
-      expect(readYouTubeTitle).toHaveBeenCalledWith('CC-Eg2vK5gw');
-      expect(scrape).toHaveBeenCalledWith(video);
+      expect(readYouTubeTitle).toHaveBeenCalledWith('CC-Eg2vK5gw', {
+        signal: expect.any(global.AbortSignal),
+      });
+      expect(scrape).toHaveBeenCalledWith(video, {
+        signal: expect.any(global.AbortSignal),
+      });
       expect(call.write).toHaveBeenCalledWith(
         expect.objectContaining({
           title: 'oEmbed title',
@@ -873,8 +899,12 @@ describe('target resolution through resolveUrls', () => {
         status: 200,
       });
       await resolveUrls(makeCall('https://bit.ly/song'));
-      expect(fetchAndParseMeta).toHaveBeenCalledWith(video);
-      expect(scrape).toHaveBeenCalledWith(video);
+      expect(fetchAndParseMeta).toHaveBeenCalledWith(video, {
+        signal: expect.any(global.AbortSignal),
+      });
+      expect(scrape).toHaveBeenCalledWith(video, {
+        signal: expect.any(global.AbortSignal),
+      });
     });
 
     it('keeps the page title when oEmbed fails', async () => {
@@ -935,8 +965,12 @@ describe('target resolution through resolveUrls', () => {
       );
       const call = makeCall(short);
       await resolveUrls(call);
-      expect(readYouTubeTitle).toHaveBeenCalledWith('WcKRv6YUHd0');
-      expect(scrape).toHaveBeenCalledWith(short);
+      expect(readYouTubeTitle).toHaveBeenCalledWith('WcKRv6YUHd0', {
+        signal: expect.any(global.AbortSignal),
+      });
+      expect(scrape).toHaveBeenCalledWith(short, {
+        signal: expect.any(global.AbortSignal),
+      });
       expect(call.write).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'oEmbed title', summary: '' })
       );
@@ -978,5 +1012,197 @@ describe('target resolution through resolveUrls', () => {
       expect(readYouTubeTitle).not.toHaveBeenCalled();
       expect(scrape).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('cancellation handling', () => {
+  const EventEmitter = require('events');
+
+  function makeCancellableCall(urls, { cancelled = false } = {}) {
+    const call = new EventEmitter();
+    call.request = { urls };
+    call.cancelled = cancelled;
+    call.write = jest.fn();
+    call.end = jest.fn();
+    call.cancel = () => {
+      call.cancelled = true;
+      call.emit('cancelled', 'cancelled');
+    };
+    return call;
+  }
+
+  beforeEach(() => {
+    normalize.mockReset().mockImplementation(url => url);
+    unshorten.mockReset().mockImplementation(async url => ({
+      url,
+      status: 200,
+    }));
+    resolveFacebookUrl.mockReset().mockImplementation(async url => url);
+    readFacebookEmbed
+      .mockReset()
+      .mockResolvedValue({ unavailable: false, post: null });
+    readYouTubeTitle.mockReset().mockResolvedValue('oEmbed title');
+    fetchAndParseMeta
+      .mockReset()
+      .mockImplementation(async url => new ScrapeResult({ canonical: url }));
+    scrape.mockReset().mockImplementation(async url => scrape.getResult(url));
+  });
+
+  it('skips all work when the call is already cancelled', async () => {
+    const call = makeCancellableCall(['https://example.test/1'], {
+      cancelled: true,
+    });
+    await resolveUrls(call);
+
+    expect(unshorten).not.toHaveBeenCalled();
+    expect(fetchAndParseMeta).not.toHaveBeenCalled();
+    expect(scrape).not.toHaveBeenCalled();
+    expect(call.write).not.toHaveBeenCalled();
+    expect(call.end).not.toHaveBeenCalled();
+    expect(call.listenerCount('cancelled')).toBe(0);
+  });
+
+  it('aborts in-flight scrapes, skips queued URLs, and stops writing on cancellation', async () => {
+    const receivedSignals = [];
+    const resolvers = [];
+    scrape.mockImplementation(
+      (url, { signal }) =>
+        new Promise(resolve => {
+          receivedSignals.push(signal);
+          resolvers.push(() => resolve(scrape.getResult(url)));
+        })
+    );
+
+    const call = makeCancellableCall(['u1', 'u2', 'u3', 'u4', 'u5']);
+    const done = resolveUrls(call);
+
+    // Wait until the 3 concurrency slots are filled.
+    for (let i = 0; i < 10 && receivedSignals.length < 3; i++) {
+      await new Promise(r => setImmediate(r));
+    }
+    expect(scrape).toHaveBeenCalledTimes(3);
+
+    call.cancel();
+    expect(receivedSignals.every(s => s.aborted)).toBe(true);
+
+    // Release the in-flight scrapes so queued p-limit callbacks execute.
+    resolvers.forEach(fn => fn());
+    await done;
+
+    // Queued URLs u4 and u5 must never start scraping.
+    expect(scrape).toHaveBeenCalledTimes(3);
+    expect(call.write).not.toHaveBeenCalled();
+    expect(call.end).not.toHaveBeenCalled();
+    expect(call.listenerCount('cancelled')).toBe(0);
+  });
+
+  it('does not fall back to scrape or write when cancelled during fetchAndParseMeta', async () => {
+    let seenSignal;
+    let rejectFetch;
+    fetchAndParseMeta.mockImplementation(
+      (url, { signal }) =>
+        new Promise((_, reject) => {
+          seenSignal = signal;
+          rejectFetch = reject;
+        })
+    );
+
+    const call = makeCancellableCall(['https://example.test/slow']);
+    const done = resolveUrls(call);
+
+    await new Promise(r => setImmediate(r));
+    call.cancel();
+    expect(seenSignal.aborted).toBe(true);
+    rejectFetch(new Error('aborted'));
+    await done;
+
+    expect(scrape).not.toHaveBeenCalled();
+    expect(call.write).not.toHaveBeenCalled();
+    expect(call.end).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to Facebook recovery or write when cancelled during unshorten', async () => {
+    let rejectUnshorten;
+    unshorten.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          rejectUnshorten = reject;
+        })
+    );
+
+    const call = makeCancellableCall([
+      'https://www.facebook.com/share/example/',
+    ]);
+    const done = resolveUrls(call);
+
+    await new Promise(r => setImmediate(r));
+    call.cancel();
+    rejectUnshorten(new Error('aborted'));
+    await done;
+
+    expect(resolveFacebookUrl).not.toHaveBeenCalled();
+    expect(fetchAndParseMeta).not.toHaveBeenCalled();
+    expect(call.write).not.toHaveBeenCalled();
+    expect(call.end).not.toHaveBeenCalled();
+  });
+
+  it('passes signal to YouTube helpers and skips write/error when cancelled', async () => {
+    const video = 'https://www.youtube.com/watch?v=CC-Eg2vK5gw';
+    let titleSignal;
+    let scrapeSignal;
+    let resolveScrape;
+    readYouTubeTitle.mockImplementation(async (id, { signal }) => {
+      titleSignal = signal;
+      return null;
+    });
+    scrape.mockImplementation(
+      (url, { signal }) =>
+        new Promise(resolve => {
+          scrapeSignal = signal;
+          resolveScrape = resolve;
+        })
+    );
+
+    const call = makeCancellableCall([video]);
+    const done = resolveUrls(call);
+
+    for (let i = 0; i < 10 && !scrapeSignal; i++) {
+      await new Promise(r => setImmediate(r));
+    }
+    call.cancel();
+    expect(titleSignal.aborted).toBe(true);
+    expect(scrapeSignal.aborted).toBe(true);
+    resolveScrape(null);
+    await done;
+
+    expect(call.write).not.toHaveBeenCalled();
+    expect(call.end).not.toHaveBeenCalled();
+  });
+
+  it('passes signal to readFacebookEmbed and skips write when cancelled', async () => {
+    const post = 'https://www.facebook.com/example/posts/456';
+    let embedSignal;
+    let resolveEmbed;
+    readFacebookEmbed.mockImplementation(
+      (url, { signal }) =>
+        new Promise(resolve => {
+          embedSignal = signal;
+          resolveEmbed = resolve;
+        })
+    );
+
+    const call = makeCancellableCall([post]);
+    const done = resolveUrls(call);
+
+    for (let i = 0; i < 10 && !embedSignal; i++) {
+      await new Promise(r => setImmediate(r));
+    }
+    call.cancel();
+    expect(embedSignal.aborted).toBe(true);
+    resolveEmbed({ unavailable: true, post: null });
+    await done;
+
+    expect(call.write).not.toHaveBeenCalled();
+    expect(call.end).not.toHaveBeenCalled();
   });
 });

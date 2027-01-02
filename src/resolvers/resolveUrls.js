@@ -1,4 +1,5 @@
 const pLimit = require('p-limit');
+const { AbortController } = global;
 const scrape = require('../lib/scrape');
 const unshorten = require('../lib/unshorten');
 const {
@@ -67,28 +68,50 @@ function logResolution(url, result, error) {
  * Facebook needs share/login/photo URL recovery; other URLs follow redirects.
  *
  * @param {string} url normalized URL
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<string>} target URL for metadata extraction
  */
-async function resolveTargetUrl(url) {
+async function resolveTargetUrl(url, { signal } = {}) {
   let targetUrl;
   try {
-    ({ url: targetUrl } = await unshorten(url));
+    ({ url: targetUrl } = await unshorten(url, { signal }));
   } catch (e) {
+    if (signal && signal.aborted) throw e;
     // Preserve the existing retry policy for explicitly supplied Facebook URLs.
     // For other inputs, a failed redirect lookup cannot establish a FB target.
     // A blocked redirect (e.g. from an l.facebook.com link) is never retried.
     if (isUrlNotAllowedError(e) || !isFacebookUrl(url)) throw e;
     targetUrl = url;
   }
-  if (isFacebookUrl(targetUrl)) return resolveFacebookUrl(targetUrl, url);
+  if (signal && signal.aborted) return targetUrl;
+  if (isFacebookUrl(targetUrl)) {
+    return resolveFacebookUrl(targetUrl, url, { signal });
+  }
   // After unshorten, so short links to YouTube Music are covered too.
   return toVideoPageUrl(targetUrl);
 }
 
 function resolveUrls(call) {
   const { urls } = call.request;
+  const abortController = new AbortController();
+  const { signal } = abortController;
+  const onCancelled = () => abortController.abort();
+  const isCancelled = () => signal.aborted || Boolean(call.cancelled);
+  if (call.cancelled) {
+    abortController.abort();
+  } else if (typeof call.on === 'function') {
+    call.on('cancelled', onCancelled);
+  }
+
+  const cleanup = () => {
+    if (typeof call.removeListener === 'function') {
+      call.removeListener('cancelled', onCancelled);
+    }
+  };
+
   return Promise.all(
     urls.map(async url => {
+      if (isCancelled()) return;
       let fetchResult;
       try {
         // Resolve the target URL before selecting a metadata extractor.
@@ -96,27 +119,31 @@ function resolveUrls(call) {
         assertHttpUrl(normalized);
         fetchResult = new ScrapeResult({ canonical: normalized });
 
-        const targetUrl = await resolveTargetUrl(normalized);
+        const targetUrl = await resolveTargetUrl(normalized, { signal });
+        if (isCancelled()) return;
         // Redirects may lead to other protocols, e.g. file:
         assertHttpUrl(targetUrl);
         fetchResult = new ScrapeResult({ canonical: targetUrl });
 
         try {
-          fetchResult = await fetchAndParseMeta(targetUrl);
+          fetchResult = await fetchAndParseMeta(targetUrl, { signal });
         } catch (e) {
+          if (isCancelled()) return;
           // A redirect to a non-public address must not be retried in the browser.
           if (isUrlNotAllowedError(e)) throw e;
           // Metadata failures leave the target URL available for browser fallback.
           // eslint-disable-next-line no-console
           console.error('[fetchAndParseMeta]', targetUrl, e);
         }
+        if (isCancelled()) return;
 
         const isGone =
           isThreadsUrl(fetchResult.canonical) && fetchResult.status === 410;
         // Facebook serves a login wall for both live and deleted posts, and
         // the browser hits the same wall; ask the embed instead.
         if (fetchResult.isIncomplete && isFacebookUrl(targetUrl)) {
-          const embed = await readFacebookEmbed(targetUrl);
+          const embed = await readFacebookEmbed(targetUrl, { signal });
+          if (isCancelled()) return;
           const hasMetadata = ['title', 'summary', 'topImageUrl'].some(
             field => fetchResult[field] !== undefined
           );
@@ -151,7 +178,7 @@ function resolveUrls(call) {
         const videoId = isYouTubeUrl(targetUrl) ? getVideoId(targetUrl) : null;
         // Runs alongside the scrape; it resolves to null on any failure.
         const youtubeTitlePromise = videoId
-          ? readYouTubeTitle(videoId)
+          ? readYouTubeTitle(videoId, { signal })
           : Promise.resolve(null);
 
         // In the full-pipeline check behind this rule (Nov 2026, see PR #80),
@@ -164,26 +191,38 @@ function resolveUrls(call) {
         if (videoId) {
           // A failed scrape leaves the title to oEmbed or the page metadata.
           try {
-            scraped = await limit(() => scrape(targetUrl));
+            scraped = await limit(() => {
+              if (isCancelled()) return null;
+              return scrape(targetUrl, { signal });
+            });
           } catch (e) {
+            if (isCancelled()) return;
             // eslint-disable-next-line no-console
             console.error('[scrape] YouTube', targetUrl, e);
           }
+          if (isCancelled()) return;
           if (scraped) fetchResult.merge(scraped);
           // Only the scraped description is matched to the video ID; the page
           // metadata can carry the site blurb even when every field is set,
           // and merge() keeps the longer summary.
           fetchResult.summary = scraped ? scraped.summary : '';
         } else if (fetchResult.isIncomplete && !isGone && !isFacebook) {
-          fetchResult.merge(await limit(() => scrape(targetUrl)));
+          const scrapedResult = await limit(() => {
+            if (isCancelled()) return null;
+            return scrape(targetUrl, { signal });
+          });
+          if (isCancelled() || !scrapedResult) return;
+          fetchResult.merge(scrapedResult);
         }
 
         if (videoId) {
+          const oembedTitle = await youtubeTitlePromise;
+          if (isCancelled()) return;
           // merge() keeps the longer title, which can be the " - YouTube"
           // placeholder over a short real one. Prefer oEmbed (the original
           // title), then a real title from the browser or the page.
           const title =
-            (await youtubeTitlePromise) ||
+            oembedTitle ||
             [scraped && scraped.title, pageTitle].find(
               t => t && !isPlaceholderTitle(t)
             );
@@ -197,6 +236,7 @@ function resolveUrls(call) {
           fetchResult.topImageUrl = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
         }
 
+        if (isCancelled()) return;
         logResolution(url, fetchResult);
         call.write({
           ...fetchResult,
@@ -205,6 +245,7 @@ function resolveUrls(call) {
           successfully_resolved: true,
         });
       } catch (e) {
+        if (isCancelled()) return;
         // eslint-disable-next-line no-console
         console.error('[resolvedUrls]', url, e);
         let errMsg;
@@ -219,7 +260,16 @@ function resolveUrls(call) {
         });
       }
     })
-  ).then(() => call.end());
+  ).then(
+    () => {
+      cleanup();
+      if (!isCancelled()) call.end();
+    },
+    err => {
+      cleanup();
+      throw err;
+    }
+  );
 }
 
 module.exports = { resolveUrls };

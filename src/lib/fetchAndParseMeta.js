@@ -12,8 +12,15 @@ const { isFacebookUrl, isFacebookLoginUrl } = require('./resolveFacebookUrl');
  * propagate to the caller for browser fallback.
  *
  * @param {string} url
+ * @param {{ signal?: AbortSignal }} [options]
  * @returns {Promise<ScrapeResult>}
  */
+function createAbortError() {
+  const err = new Error('The operation was aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
 /**
  * @param {string} url
  * @param {?ArrayBuffer} body
@@ -29,7 +36,8 @@ function isFacebookLoginPage(url, body) {
   );
 }
 
-async function fetchAndParseMeta(url) {
+async function fetchAndParseMeta(url, { signal } = {}) {
+  if (signal && signal.aborted) throw createAbortError();
   let response;
   let body;
   let result;
@@ -45,7 +53,7 @@ async function fetchAndParseMeta(url) {
     result = await parseMeta(
       url,
       async target => {
-        response = await cofactsBotFetch(target);
+        response = await cofactsBotFetch(target, { signal });
         const read = response.arrayBuffer;
         // Keep the body so the Facebook login page can be recognized below.
         response.arrayBuffer = async () => {
@@ -57,6 +65,7 @@ async function fetchAndParseMeta(url) {
       { structuredOnly }
     );
   } catch (e) {
+    if (signal && signal.aborted) throw e;
     // unfurl rejects non-200 responses. Preserve a confirmed Threads deletion
     // even when parsing fails; other failures still reach browser fallback.
     if (response && isThreadsGone(response.url, response.status)) {

@@ -186,4 +186,27 @@ describe('Facebook metadata', () => {
       'Example'
     );
   });
+
+  it('rejects without fetching when signal is already aborted', async () => {
+    const controller = new global.AbortController();
+    controller.abort();
+    await expect(
+      fetchAndParseMeta('https://example.com/', { signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('forwards signal to fetch and does not map abort on Threads 410', async () => {
+    const controller = new global.AbortController();
+    fetch.mockImplementationOnce(async (url, opts) => {
+      expect(opts.signal).toBe(controller.signal);
+      controller.abort();
+      throw new Error('aborted');
+    });
+    await expect(
+      fetchAndParseMeta('https://www.threads.com/@user/post/CODE', {
+        signal: controller.signal,
+      })
+    ).rejects.toThrow('aborted');
+  });
 });

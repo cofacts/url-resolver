@@ -90,4 +90,33 @@ describe('readYouTubeTitle', () => {
       expect(await readYouTubeTitle('CC-Eg2vK5gw')).toBeNull();
     }
   });
+
+  it('returns null without fetching when signal is already aborted', async () => {
+    const controller = new global.AbortController();
+    controller.abort();
+    expect(
+      await readYouTubeTitle('CC-Eg2vK5gw', { signal: controller.signal })
+    ).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('aborts the in-flight oEmbed fetch when signal aborts', async () => {
+    const controller = new global.AbortController();
+    let seenSignal;
+    fetch.mockImplementationOnce((url, opts) => {
+      seenSignal = opts.signal;
+      return new Promise((_, reject) => {
+        opts.signal.addEventListener('abort', () =>
+          reject(new Error('aborted'))
+        );
+      });
+    });
+
+    const promise = readYouTubeTitle('CC-Eg2vK5gw', {
+      signal: controller.signal,
+    });
+    controller.abort();
+    expect(seenSignal.aborted).toBe(true);
+    expect(await promise).toBeNull();
+  });
 });
