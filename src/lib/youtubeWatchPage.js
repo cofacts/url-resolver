@@ -35,17 +35,27 @@ function parseObjectAt(text, start) {
   return null;
 }
 
+// Observed pages have one script per object. An object that never closes is
+// scanned to the end of the page, so only a few are tried.
+const MAX_DATA_SCRIPTS = 5;
+
 /**
+ * Reads the objects YouTube assigns at the start of a script. The same text
+ * inside a description or title is not matched: YouTube escapes its `<`.
+ *
  * @param {string} html
- * @param {string} prefix text right before an object, e.g. `"videoDetails":`
- * @returns {object[]} every parseable object following `prefix`
+ * @param {'ytInitialData' | 'ytInitialPlayerResponse'} name
+ * @returns {object[]} every parseable object of that name
  */
-function objectsAfter(html, prefix) {
-  const needle = `${prefix}{`;
+function pageData(html, name) {
+  const assignment = new RegExp(
+    `<script[^<>]{0,200}>\\s{0,20}var ${name} = (?={)`,
+    'g'
+  );
   const found = [];
-  let at = -1;
-  while ((at = html.indexOf(needle, at + 1)) >= 0) {
-    const obj = parseObjectAt(html, at + needle.length - 1);
+  for (let tries = 0; tries < MAX_DATA_SCRIPTS; tries++) {
+    if (!assignment.exec(html)) break;
+    const obj = parseObjectAt(html, assignment.lastIndex);
     if (obj) found.push(obj);
   }
   return found;
@@ -58,7 +68,7 @@ function objectsAfter(html, prefix) {
  */
 function watchPageItems(html, videoId) {
   const items = [];
-  for (const data of objectsAfter(html, 'ytInitialData = ')) {
+  for (const data of pageData(html, 'ytInitialData')) {
     const endpoint = data.currentVideoEndpoint;
     const watched =
       endpoint && endpoint.watchEndpoint && endpoint.watchEndpoint.videoId;
@@ -91,9 +101,13 @@ function watchPageContents(data) {
  * @returns {?string} the field when it is a string, or null
  */
 function videoDetail(html, videoId, field) {
-  for (const details of objectsAfter(html, '"videoDetails":')) {
-    if (details.videoId === videoId && typeof details[field] === 'string') {
-      return details[field];
+  for (const { videoDetails } of pageData(html, 'ytInitialPlayerResponse')) {
+    if (
+      videoDetails &&
+      videoDetails.videoId === videoId &&
+      typeof videoDetails[field] === 'string'
+    ) {
+      return videoDetails[field];
     }
   }
   return null;
@@ -158,7 +172,8 @@ function readYouTubePageTitle(html, videoId) {
  * @returns {{status: ?string, reason: ?string}} of the page's first player
  */
 function readYouTubePlayability(html) {
-  const [playability = {}] = objectsAfter(html, '"playabilityStatus":');
+  const [player = {}] = pageData(html, 'ytInitialPlayerResponse');
+  const playability = player.playabilityStatus || {};
   return {
     status: playability.status || null,
     reason: playability.reason || null,

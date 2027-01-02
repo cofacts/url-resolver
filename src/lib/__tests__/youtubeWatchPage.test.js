@@ -1,6 +1,7 @@
 const {
   readYouTubeDescription,
   readYouTubePageTitle,
+  readYouTubePlayability,
 } = require('../youtubeWatchPage');
 
 const A = 'WcKRv6YUHd0';
@@ -20,7 +21,11 @@ const watchData = (videoId, info) => ({
 });
 const described = content => ({ attributedDescription: { content } });
 const script = (name, data) => `var ${name} = ${JSON.stringify(data)};`;
-const page = (...scripts) => `<script>${scripts.join('')}</script>`;
+// YouTube puts each object in its own script and escapes `<` inside it.
+const page = (...scripts) =>
+  scripts
+    .map(js => `<script nonce="x-1">${js.replace(/</g, '\\u003c')}</script>`)
+    .join('');
 const player = (videoId, shortDescription) =>
   script('ytInitialPlayerResponse', {
     videoDetails: { videoId, shortDescription },
@@ -112,5 +117,52 @@ describe('readYouTubePageTitle', () => {
     expect(
       readYouTubePageTitle(details({ videoId: B, title: 'x' }), A)
     ).toBeNull();
+  });
+});
+
+describe('text that looks like page data', () => {
+  const padding = 'x'.repeat(1500000);
+  const readAll = html => {
+    const startTime = Date.now();
+    const result = [
+      readYouTubeDescription(html, A),
+      readYouTubePageTitle(html, A),
+      readYouTubePlayability(html).status,
+    ];
+    return { result, elapsed: Date.now() - startTime };
+  };
+  const videoPage = description =>
+    page(
+      script('ytInitialPlayerResponse', {
+        playabilityStatus: { status: 'OK' },
+        videoDetails: { videoId: A, title: 'Title' },
+      }),
+      script('ytInitialData', {
+        ...watchData(A, described(description)),
+        padding,
+      })
+    );
+
+  it.each([
+    'ytInitialData = {',
+    '<script>var ytInitialData = {',
+    '<script>var ytInitialPlayerResponse = {',
+    '"videoDetails":{',
+  ])('is read as plain text in a description: %s', text => {
+    const description = text.repeat(Math.floor(5000 / text.length));
+    const { result, elapsed } = readAll(videoPage(description));
+    expect(result).toEqual([description, 'Title', 'OK']);
+    expect(elapsed).toBeLessThan(300);
+  });
+
+  it('is tried a limited number of times elsewhere in the page', () => {
+    const html = `${videoPage(
+      'About'
+    )}<p title='${'<script>var ytInitialData = {'.repeat(
+      1000
+    )}'>${padding}</p>`;
+    const { result, elapsed } = readAll(html);
+    expect(result).toEqual(['About', 'Title', 'OK']);
+    expect(elapsed).toBeLessThan(300);
   });
 });
