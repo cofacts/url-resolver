@@ -324,7 +324,7 @@ describe('scrape request interception', () => {
     rejectGoto(new Error('Target closed'));
     await new Promise(r => setImmediate(r));
 
-    expect(mockPage.close).toHaveBeenCalled();
+    expect(mockPage.close).toHaveBeenCalledTimes(1);
     expect(rollbar.error).not.toHaveBeenCalled();
     expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
   });

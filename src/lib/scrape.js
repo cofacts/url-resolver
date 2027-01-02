@@ -160,10 +160,7 @@ async function scrape(url, { signal } = {}) {
   let onAbort;
   if (signal) {
     const aborted = new Promise((_, reject) => {
-      onAbort = () => {
-        page.close().catch(() => {});
-        reject(createAbortError());
-      };
+      onAbort = () => reject(createAbortError());
       signal.addEventListener('abort', onAbort, { once: true });
     });
     racers.push(aborted);
