@@ -13,7 +13,7 @@
   "author": "MrOrz",
   "license": "MIT",
   "dependencies": {
-    "@grpc/grpc-js": "^1.14.6",
+    "@grpc/grpc-js": "^1.14.7",
     "@grpc/proto-loader": "^0.7.0",
     "@mozilla/readability": "^0.6.0",
     "dotenv": "^6.0.0",
@@ -34,7 +34,7 @@
     "eslint-plugin-node": "^11.0.0",
     "eslint-plugin-prettier": "^3.0.0",
     "grpc-tools": "^1.8.0",
-    "jest": "^23.6.0",
+    "jest": "^30.5.2",
     "prettier": "^1.14.2"
   },
   "engines": {
