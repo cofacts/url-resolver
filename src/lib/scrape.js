@@ -42,6 +42,50 @@ async function resolveUserAgent(browser) {
   return cachedUserAgent;
 }
 
+const scrapePages = new WeakSet();
+const openingPages = new Set();
+
+/**
+ * Opens a page for scrape() and marks it as ours, see closeExtraPage().
+ *
+ * @param {Browser} browser
+ * @returns {Promise<Page>}
+ */
+async function openPage(browser) {
+  const opening = browser.newPage().then(page => {
+    scrapePages.add(page);
+    return page;
+  });
+  openingPages.add(opening);
+  try {
+    return await opening;
+  } finally {
+    openingPages.delete(opening);
+  }
+}
+
+/**
+ * Some page may use window.open() to open extra pages. Close every page that
+ * scrape() did not open. target.opener() cannot tell them apart: it is empty
+ * when the scraped page closes (e.g. on cancellation) right after opening one.
+ *
+ * @param {Target} target
+ */
+async function closeExtraPage(target) {
+  if (target.type() !== 'page') return;
+  try {
+    const page = await target.page();
+    // The target of our own page is announced before newPage() returns it.
+    await Promise.all([...openingPages].map(p => p.catch(() => {})));
+    if (!page || scrapePages.has(page)) return;
+    // eslint-disable-next-line no-console
+    console.info(`[targetcreated] Extra page "${target.url()}". Closing.`);
+    await page.close();
+  } catch (e) {
+    // The page is already closed
+  }
+}
+
 /**
  * Launch Google Chrome and sets browserPromise
  */
@@ -52,21 +96,7 @@ function launchBrowser() {
       // eslint-disable-next-line no-console
       console.log(`Browser launched successfully.`);
 
-      // Some page may use window.open() to open extra pages.
-      // We should close them when such page is detected.
-      //
-      browser.on('targetcreated', async target => {
-        const opener = target.opener();
-        if (opener) {
-          // eslint-disable-next-line no-console
-          console.info(
-            `[targetcreated] Extra page "${target.url()}" opened by "${opener.url()}". Closing.`
-          );
-
-          const page = await target.page();
-          if (page) page.close();
-        }
-      });
+      browser.on('targetcreated', closeExtraPage);
 
       browser.on('disconnected', () => {
         // Ignore the case when close() is invoked
@@ -144,7 +174,7 @@ async function scrape(url, { signal } = {}) {
   if (signal && signal.aborted) throw createAbortError();
   const userAgent = await resolveUserAgent(browser);
   if (signal && signal.aborted) throw createAbortError();
-  const page = await browser.newPage();
+  const page = await openPage(browser);
   if (signal && signal.aborted) {
     await page.close().catch(() => {});
     throw createAbortError();
@@ -206,7 +236,8 @@ async function scrapePage(url, page, signal) {
   page.on('dialog', async dialog => {
     // eslint-disable-next-line no-console
     console.info(`[Dialog(${dialog.type()})]`, dialog.message());
-    await dialog.accept();
+    // Rejects if the page closes mid-flight, e.g. on cancellation; swallow.
+    await dialog.accept().catch(() => {});
   });
 
   let response;

@@ -328,6 +328,79 @@ describe('scrape request interception', () => {
     expect(rollbar.error).not.toHaveBeenCalled();
     expect(removeSpy).toHaveBeenCalledWith('abort', expect.any(Function));
   });
+
+  it('swallows the dialog rejection when the page closes mid-flight', async () => {
+    await require('../scrape')('https://example.test/');
+    const [, onDialog] = mockPage.on.mock.calls.find(
+      ([event]) => event === 'dialog'
+    );
+    const accept = jest.fn().mockRejectedValue(new Error('Target closed'));
+    await expect(
+      onDialog({ type: () => 'alert', message: () => 'hi', accept })
+    ).resolves.toBeUndefined();
+    expect(accept).toHaveBeenCalledTimes(1);
+  });
+
+  describe('extra pages', () => {
+    const makeTarget = (page, type = 'page') => ({
+      type: () => type,
+      url: () => 'https://popup.test/',
+      opener: () => undefined,
+      page: jest.fn(async () => page),
+    });
+    const getTargetCreatedHandler = async () => {
+      await launchOrConnect.mock.results[0].value;
+      return mockBrowser.on.mock.calls.find(
+        ([event]) => event === 'targetcreated'
+      )[1];
+    };
+
+    it('closes a popup even when its opener is already gone', async () => {
+      require('../scrape');
+      const onTargetCreated = await getTargetCreatedHandler();
+      const popup = { close: jest.fn().mockResolvedValue() };
+      await onTargetCreated(makeTarget(popup));
+      expect(popup.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the page being opened by scrape()', async () => {
+      let resolveNewPage;
+      mockBrowser.newPage.mockReturnValue(
+        new Promise(resolve => {
+          resolveNewPage = resolve;
+        })
+      );
+      const scraping = require('../scrape')('https://example.test/');
+      const onTargetCreated = await getTargetCreatedHandler();
+      for (let i = 0; i < 10 && !mockBrowser.newPage.mock.calls.length; i++) {
+        await new Promise(r => setImmediate(r));
+      }
+
+      // Puppeteer emits targetcreated before newPage() resolves.
+      const handled = onTargetCreated(makeTarget(mockPage));
+      await new Promise(r => setImmediate(r));
+      expect(mockPage.close).not.toHaveBeenCalled();
+      resolveNewPage(mockPage);
+      await handled;
+      await scraping;
+      // Only by scrape() itself
+      expect(mockPage.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores other targets and popups that are already closed', async () => {
+      require('../scrape');
+      const onTargetCreated = await getTargetCreatedHandler();
+      const worker = makeTarget(null, 'service_worker');
+      await onTargetCreated(worker);
+      expect(worker.page).not.toHaveBeenCalled();
+
+      const close = jest.fn().mockRejectedValue(new Error('Target closed'));
+      await expect(
+        onTargetCreated(makeTarget({ close }))
+      ).resolves.toBeUndefined();
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('scrape of a YouTube video', () => {
